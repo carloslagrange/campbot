@@ -16,10 +16,12 @@ import random
 import re
 import sys
 import time
+import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
 
-STEP = 2.5     # terrain grid spacing, metres
+STEP = BASE_STEP = 2.5     # terrain grid spacing, metres
+MAX_CELLS = 700_000
 COAST_STEP = 8.0
 TEXTURE_WIDTH = 2048
 MAX_PIXELS = 3900  # longest side of one downloaded image
@@ -34,6 +36,31 @@ ROAD_WIDTH = {"motorway": 20, "motorway_link": 8, "primary": 15, "primary_link":
 
 def slug(name):
     return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+
+
+def fetch_map(bbox, path, depth=0):
+    """OpenStreetMap extract for (south, west, north, east); busy areas are fetched in quarters and merged."""
+    s, w, n, e = bbox
+    url = f"https://api.openstreetmap.org/api/0.6/map?bbox={w:.5f},{s:.5f},{e:.5f},{n:.5f}"
+    try:
+        data = urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=180).read()
+    except urllib.error.HTTPError as err:
+        if err.code != 400 or depth >= 3:  # 400: too much data for one request
+            raise
+        mid_lat, mid_lon = (s + n) / 2, (w + e) / 2
+        merged, seen = ET.Element("osm"), set()
+        for quarter in ((s, w, mid_lat, mid_lon), (s, mid_lon, mid_lat, e), (mid_lat, w, n, mid_lon), (mid_lat, mid_lon, n, e)):
+            fetch_map(quarter, path, depth + 1)
+            time.sleep(1)
+            for element in ET.parse(path).getroot():
+                key = (element.tag, element.get("id"))
+                if element.get("id") and key not in seen:
+                    seen.add(key)
+                    merged.append(element)
+        ET.ElementTree(merged).write(path)
+        return
+    with open(path, "wb") as f:
+        f.write(data)
 
 
 def fetch(snapshot, out):
@@ -57,7 +84,7 @@ def fetch(snapshot, out):
         s, n = min(lats) - PAD, max(lats) + PAD
         w, e = min(lons) - PAD * 1.2, max(lons) + PAD * 1.2
         key = slug(name)
-        get(f"https://api.openstreetmap.org/api/0.6/map?bbox={w:.5f},{s:.5f},{e:.5f},{n:.5f}", f"{out}/{key}.xml")
+        fetch_map((s, w, n, e), f"{out}/{key}.xml")
         wide = (e - w) * 111320 * math.cos(math.radians((s + n) / 2))
         tall = (n - s) * 110950
 
@@ -267,6 +294,8 @@ def build_one(key, info, folder, out):
 
     x0, y0 = en(s, w)
     x1, y1 = en(n, e)
+    global STEP  # coarser terrain for sprawling parks, so the browser can still draw them
+    STEP = max(BASE_STEP, math.sqrt((x1 - x0) * (y1 - y0) / MAX_CELLS))
     root = ET.parse(f"{folder}/{key}.xml").getroot()
     nodes, trees = {}, []
     for nd in root.findall("node"):
@@ -322,7 +351,7 @@ def build_one(key, info, folder, out):
         for i in range(nx):
             x = x0 + i * (x1 - x0) / (nx - 1)
             h = dpx[min(dw - 1, int((x - x0) / (x1 - x0) * dw)), row]
-            valid = -5 < h < 600  # the service leaves unsurveyed sea as garbage
+            valid = -5 < h < 4500  # the service leaves unsurveyed sea as garbage
             d = mapped_at(x, y)
             wet = d < -45 or (d < 25 and (not valid or h < 1.0))
             water.append(wet)
@@ -377,10 +406,12 @@ def build_one(key, info, folder, out):
             elif veg > 0.05 and lum < 135 and spread > 6:
                 plants["shrub"].append([round(x, 1), round(y, 1), round(rand.uniform(0.6, 1.3), 2)])
         gy += 3.6
-    if inland:
-        plants = forest(plants, [en(*p) for p in info.get("sites", [])], (x0, y0, x1, y1), sample,
-                        lambda x, y: shore[cell(x, y)], rand)
-    for kind, limit in (("tree", 12000 if inland else 5000), ("shrub", 8000), ("canopy", 40000)):
+    spots = [en(*p) for p in info.get("sites", [])]
+    leafy = [sample(x + dx, y + dy)[1] > 0.08 for x, y in spots for dx in (-20, 0, 20) for dy in (-20, 0, 20)]
+    wooded = inland or (leafy and sum(leafy) / len(leafy) > 0.35)
+    if wooded:
+        plants = forest(plants, spots, (x0, y0, x1, y1), sample, lambda x, y: shore[cell(x, y)], rand)
+    for kind, limit in (("tree", 12000 if wooded else 5000), ("shrub", 8000), ("canopy", 40000)):
         if len(plants.get(kind, [])) > limit:
             plants[kind] = rand.sample(plants[kind], limit)
 

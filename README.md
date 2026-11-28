@@ -18,7 +18,7 @@ cp config.example.yaml config.yaml
 ```
 
 Open http://127.0.0.1:8765 and press **Refresh** to fetch availability. The dashboard only listens on your own
-computer.
+computer. (Pillow, in `requirements.txt`, is only needed to build 3D Aerial views for parks you add.)
 
 ## Choose your campgrounds
 
@@ -42,6 +42,7 @@ Per campground:
 | `tag_new` | Mark stays with a newly opened site |
 | `show_numbers` | List site numbers instead of counts per type |
 | `tide_station`, `surf_buoy`, `beach_facing` | NOAA tide station, NDBC buoy id, and the direction the beach faces |
+| `slack_days_ahead` | How far ahead the Slack digest reports (default: 60 days, or `days_ahead` if that is longer) |
 
 Weekend stays are marked 🏕️ and listed first. If results look wrong, use
 `.venv/bin/python check.py --debug-rc <facility_id>`.
@@ -64,9 +65,13 @@ Try a check without posting:
 
 `./run.sh` runs a real check. Without a webhook it prints the results and saves them for the dashboard.
 
+Watch list alerts (below) also go to this webhook. `.venv/bin/python watch.py --dry-run` prints what your watches
+would find without posting.
+
 ## Run automatically (macOS)
 
-After the quick start, this keeps the dashboard running and checks at 8:01 and 17:01:
+After the quick start, this keeps the dashboard running, checks at 8:01 and 17:01, and checks the watch list every
+5 minutes (only watches that are due; set the schedule in the watch list dialog):
 
 ```bash
 python3 tools/macos/install.py
@@ -77,17 +82,31 @@ Logs are in `~/Library/Logs/campbot*.log`. On other systems, schedule `run.sh` w
 
 ## Dashboard
 
-- **All parks:** upcoming weekends across every campground, with open counts, weather and a surf estimate.
-- **Maps:** official site maps with live-coloured sites, a 3D **Aerial** model, satellite and street views. Tents and
-  RVs in the Aerial view are illustrations showing that a site is booked.
-- **Add or remove campgrounds:** search ReserveCalifornia parks from the **＋** button.
-- **Stats, weather and surf:** availability trends, forecasts, water temperature, tides and wave buoy readings.
-- **Light and dark modes.**
+- **Home** (click the CampBot wordmark): a search bar for Where, Check in, Check out and Site. Where autocompletes
+  any ReserveCalifornia park. Anywhere, Beach and Inland cover the parks on your list; a park on your list opens its
+  page; any other park is checked live for those dates (nothing is saved) with **Add to my parks**. Below the search:
+  - **Hard to get:** open premium sites, Fri + Sat nights and nearly full parks, plus "new since last check". Each
+    check also records when sites open and get booked (`data/history.json`), so "usually booked within …" appears
+    once CampBot has seen a site book a few times.
+  - **When dates open:** ReserveCalifornia releases one more night each morning at 8 AM, about six months ahead;
+    this shows what opens next and when holiday weekends release.
+  - **Watch list** summary.
+- **Sidebar:** "Your stay" dates (the park counts follow them, and each park page starts from them but can use its
+  own), your parks with open counts, the watch list, add or remove parks, Refresh and light/dark mode. On narrow
+  screens it slides in from ☰.
+- **Weekends:** upcoming Fri + Sat nights across every park, with weather and a surf estimate. Drag a park's column
+  (or use **Reorder**) to change the order everywhere.
+- **Park pages:** official site maps with live-coloured sites, a 3D **Aerial** model, satellite and street views,
+  stats, weather, surf, water temperature, tides and wave buoy readings. Tents and RVs in the Aerial view are
+  illustrations showing that a site is booked.
+- **Watch list** (binoculars): watch certain dates, a date range, or chosen sites on any date. Slack gets an alert
+  when something newly opens. Click a site on a map and choose **Add to watch list…**.
 
-The Aerial view needs a prepared 3D scene and campsite positions for each park. They are included for the four
-sample parks, South Carlsbad SB and Clear Lake SP (add the last two with **＋**). Other parks don't get one
-automatically. To build one, see `tools/scene/README.md` (3D model) and `tools/georef/README.md` (placing sites on
-maps). Inland parks are experimental. Tides and surf are set up for beach parks.
+**Aerial views:** included for the four sample parks, South Carlsbad SB and Clear Lake SP. For other parks, tick
+**Build 3D Aerial view** when adding (or choose Aerial later); it takes a minute or two. Campsites are placed from GPS
+or OpenStreetMap where possible, otherwise estimated: press **Adjust** and click a few sites on the official map and
+the satellite photo. See `tools/scene/README.md` and `tools/georef/README.md` for the details. Inland parks are
+experimental; tides and surf are set up for beach parks.
 
 ## License
 

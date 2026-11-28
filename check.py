@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Campsite availability digest -> Slack. No LLM calls; safe to run on cron."""
 import argparse
+import dataclasses
 import json
 import os
 import sys
@@ -64,6 +65,11 @@ def load_campground(cg: dict, start: date, end: date) -> list:
     return sites
 
 
+def up_to(sites: list, last: date) -> list:
+    """Copies of the sites with only the open nights up to `last`."""
+    return [dataclasses.replace(s, available_dates={d for d in s.available_dates if d <= last}) for s in sites]
+
+
 def save_snapshot(entries: dict):
     try:
         snapshot.update(entries)
@@ -122,8 +128,11 @@ def main():
             snap_entries[name] = snapshot.campground_entry(
                 cg, sites, start, end, PROVIDERS[cg["provider"]], now)
             premium_on = bool(cg.get("premium", True))
+            # The dashboard keeps the whole window; Slack reports on no more than its own.
+            slack_end = min(end, start + timedelta(days=int(cg.get("slack_days_ahead", end.toordinal() - start.toordinal()))))
+            sites = up_to(sites, slack_end)
             windows = fmt.build_windows(
-                sites, start, end,
+                sites, start, slack_end,
                 int(cg.get("min_nights", 1)), int(cg.get("max_nights", 2)),
                 bool(cg.get("weekends_only", False)), premium_on,
             )

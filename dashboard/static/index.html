@@ -23,20 +23,34 @@
   </script>
 </head>
 <body>
+  <header class="mobilebar glass">
+    <button class="pill icon-pill" id="menu-open" aria-controls="sidebar" aria-expanded="false" aria-label="Open menu">☰</button>
+    <a class="brand" href="#cg=home" data-home-link aria-label="CampBot home"><span class="brand-mark" aria-hidden="true">▲</span>CampBot</a>
+    <button class="trip-chip" id="trip-short" aria-label="Your stay: open the menu to change it"></button>
+  </header>
+  <div class="nav-backdrop" id="nav-backdrop" hidden></div>
   <div class="wrap">
-    <header class="topbar glass">
-      <div class="brand"><span class="brand-mark" aria-hidden="true">▲</span>CampBot</div>
-      <nav class="tabs" id="tabs" aria-label="Campgrounds"></nav>
-      <div class="top-actions">
-        <span class="updated" id="updated"></span>
-        <button class="pill icon-pill" id="manage-open" aria-haspopup="dialog" aria-label="Add or remove campgrounds" title="Add or remove campgrounds">＋</button>
-        <button class="pill" id="refresh" title="Fetch live availability">
-          <span id="refresh-icon">↻</span><span>Refresh</span>
-        </button>
-        <button class="pill icon-pill" id="theme" aria-label="Toggle light or dark mode" title="Light / dark"></button>
+    <aside class="sidebar glass" id="sidebar" aria-label="Navigation">
+      <a class="brand side-brand" href="#cg=home" data-home-link aria-label="CampBot home"><span class="brand-mark" aria-hidden="true">▲</span>CampBot</a>
+      <div class="side-trip" role="group" aria-labelledby="side-stay">
+        <div class="side-label" id="side-stay">Your stay</div>
+        <button class="trip-btn" id="trip-btn" aria-haspopup="dialog" aria-expanded="false">—</button>
+        <label class="trip-nights"><span>Nights</span><select id="trip-nights"></select></label>
       </div>
-    </header>
+      <nav class="side-nav" id="tabs" aria-label="Campgrounds"></nav>
+      <div class="side-group" role="group" aria-labelledby="side-tools">
+        <div class="side-label" id="side-tools">Tools</div>
+        <button class="side-row" id="watch-open" aria-haspopup="dialog" aria-label="Watch list"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5.2 3h4v2.6h-4zM14.8 3h4v2.6h-4zM4.7 6.6h5l1 4.2v5.4H2.4v-2.4zM19.3 6.6h-5l-1 4.2v5.4h8.3v-2.4zM11.4 8.8h1.2v4.4h-1.2zM2.4 17.4h8.3v2.4a1.2 1.2 0 0 1-1.2 1.2H3.6a1.2 1.2 0 0 1-1.2-1.2zM13.3 17.4h8.3v2.4a1.2 1.2 0 0 1-1.2 1.2h-5.9a1.2 1.2 0 0 1-1.2-1.2z"/></svg><span class="side-name">Watch list</span><b id="watch-count" hidden></b></button>
+        <button class="side-row" id="manage-open" aria-haspopup="dialog"><span class="side-ico" aria-hidden="true">＋</span><span class="side-name">Add or remove parks</span></button>
+      </div>
+      <div class="side-foot">
+        <button class="side-row" id="refresh" title="Fetch live availability"><span class="side-ico" id="refresh-icon" aria-hidden="true">↻</span><span class="side-name">Refresh</span></button>
+        <span class="updated" id="updated"></span>
+        <button class="side-row" id="theme" aria-label="Toggle light or dark mode"></button>
+      </div>
+    </aside>
 
+    <main class="main">
     <section class="hero">
       <div>
         <h1 id="hero-title">Loading…</h1>
@@ -53,10 +67,12 @@
         </div>
         <button class="pill" id="next-weekend">Next weekend</button>
         <button class="pill" id="next-open">Next open weekend</button>
+        <button class="pill" id="use-trip" hidden></button>
       </div>
     </section>
 
-    <section class="card glass" id="overview" aria-label="All parks" hidden></section>
+    <div class="home" id="home" hidden></div>
+    <section class="card glass" id="overview" aria-label="Weekends at every park" hidden></section>
 
     <div class="grid" hidden>
       <div class="col">
@@ -66,8 +82,8 @@
               <div class="eyebrow">Site map</div>
             </div>
             <div class="seg glass" id="styles" role="group" aria-label="Map style">
-              <button data-style="official">Official</button>
               <button data-style="aerial">Aerial</button>
+              <button data-style="official">Official</button>
               <button data-style="satellite">Satellite</button>
               <button data-style="street">Street</button>
             </div>
@@ -79,7 +95,7 @@
             <span><i class="site-dot partial">12</i>Open some nights</span>
             <span><i class="site-dot open prem">12<b class="star">★</b></i>Premium site</span>
             <span><i class="site-dot open hook">12<b class="bolt"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M6.2 0 1.4 5.6h3L3.6 10l5-6.1H5.6z"/></svg></b></i>Hook-up (E/W/S)</span>
-            <span class="faint" id="booked-note">Booked sites are hidden</span>
+            <span class="faint" id="booked-note">Hover to reveal booked sites</span>
           </div>
         </section>
 
@@ -89,10 +105,15 @@
               <div class="eyebrow">Open for your dates</div>
               <h2 id="open-title">—</h2>
             </div>
-            <a class="pill primary" id="book" target="_blank" rel="noopener">Book on ReserveCalifornia ↗</a>
+            <div class="head-actions">
+              <button class="pill" id="watch-dates"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5.2 3h4v2.6h-4zM14.8 3h4v2.6h-4zM4.7 6.6h5l1 4.2v5.4H2.4v-2.4zM19.3 6.6h-5l-1 4.2v5.4h8.3v-2.4zM11.4 8.8h1.2v4.4h-1.2zM2.4 17.4h8.3v2.4a1.2 1.2 0 0 1-1.2 1.2H3.6a1.2 1.2 0 0 1-1.2-1.2zM13.3 17.4h8.3v2.4a1.2 1.2 0 0 1-1.2 1.2h-5.9a1.2 1.2 0 0 1-1.2-1.2z"/></svg>Watch these dates</button>
+              <a class="pill primary" id="book" target="_blank" rel="noopener">Book on ReserveCalifornia ↗</a>
+            </div>
           </div>
           <div class="open-list" id="open-list"></div>
         </section>
+
+        <section class="card glass" id="weekends" aria-label="Weekends at this park"></section>
       </div>
 
       <aside class="col">
@@ -101,6 +122,7 @@
         <section class="card glass" id="surf"></section>
       </aside>
     </div>
+    </main>
   </div>
 
   <div class="pop" id="pop" hidden></div>
@@ -111,12 +133,22 @@
   <div class="modal-backdrop" id="manage" hidden>
     <div class="modal glass mg" role="dialog" aria-modal="true" aria-labelledby="mg-title"></div>
   </div>
+  <div class="modal-backdrop" id="align" hidden>
+    <div class="modal glass al" role="dialog" aria-modal="true" aria-labelledby="al-title"></div>
+  </div>
+  <div class="modal-backdrop" id="watchlist" hidden>
+    <div class="modal glass mg" role="dialog" aria-modal="true" aria-labelledby="wl-title"></div>
+  </div>
   <div class="toast glass" id="toast" hidden></div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="weather.js"></script>
   <script src="overview.js"></script>
   <script src="manage.js"></script>
+  <script src="align.js"></script>
+  <script src="sitepicker.js"></script>
+  <script src="watchlist.js"></script>
+  <script src="home.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

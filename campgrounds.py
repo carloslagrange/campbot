@@ -19,6 +19,8 @@ from providers import reservecalifornia
 
 USER_FILE = os.path.join(snapshot.DATA_DIR, "campgrounds.json")
 CATALOG_TTL = 6 * 3600
+DEFAULT_DAYS = 60
+MIN_DAYS, MAX_DAYS = 14, 183  # ReserveCalifornia releases about six months ahead
 TIDE_STATIONS = "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations.json?type=tidepredictions"
 BUOY_OBSERVATIONS = "https://www.ndbc.noaa.gov/data/latest_obs/latest_obs.txt"
 NEAR_COAST_KM = 5     # a park this close to a tide station is assumed to be on the water
@@ -40,7 +42,9 @@ def user_changes() -> dict:
     except FileNotFoundError:
         saved = {}
     # A damaged file raises: better to report it than to silently drop someone's campgrounds.
-    return {"added": saved.get("added", []), "removed": saved.get("removed", [])}
+    return {"added": saved.get("added", []), "removed": saved.get("removed", []),
+            "settings": saved.get("settings", {}),  # per park: {"days_ahead": n}
+            "order": saved.get("order", [])}  # park names, as arranged in the app
 
 
 def _save(changes: dict):
@@ -56,8 +60,45 @@ def load(config_path: str) -> dict:
         cfg = yaml.safe_load(f) or {}
     changes = user_changes()
     hidden = set(changes["removed"]) | {c["name"] for c in changes["added"]}
-    cfg["campgrounds"] = [c for c in cfg.get("campgrounds") or [] if c["name"] not in hidden] + changes["added"]
+    parks = [c for c in cfg.get("campgrounds") or [] if c["name"] not in hidden] + changes["added"]
+    rank = {name: i for i, name in enumerate(changes["order"])}
+    parks.sort(key=lambda c: rank.get(c["name"], len(rank)))  # parks added since go last, as listed
+    cfg["campgrounds"] = [_with_window(c, changes["settings"].get(c["name"])) for c in parks]
     return cfg
+
+
+def _with_window(cg: dict, setting) -> dict:
+    """Apply a search window chosen in the app. Slack covers at most two months, unless the park's own settings
+    already asked for longer (`slack_days_ahead`, or else its `days_ahead` as written)."""
+    out = {**cg, "slack_days_ahead": cg.get("slack_days_ahead",
+                                            max(DEFAULT_DAYS, int(cg.get("days_ahead", DEFAULT_DAYS))))}
+    if setting and setting.get("days_ahead"):
+        out["days_ahead"] = setting["days_ahead"]
+    return out
+
+
+def set_window(name: str, days, config_path: str):
+    """How far ahead to search one park, counted from today."""
+    if type(days) is not int or not MIN_DAYS <= days <= MAX_DAYS:
+        raise ValueError("Choose a window between 2 weeks and 6 months.")
+    with _lock:
+        if not any(c["name"] == name for c in load(config_path)["campgrounds"]):
+            raise ValueError("Unknown campground.")
+        changes = user_changes()
+        changes["settings"][name] = {"days_ahead": days}
+        _save(changes)
+
+
+def set_order(ids, config_path: str):
+    """The order parks are shown in, from their ids as the dashboard knows them."""
+    with _lock:
+        names = {slug(c["name"]): c["name"] for c in load(config_path)["campgrounds"]}
+        if (not isinstance(ids, list) or not all(isinstance(i, str) and i in names for i in ids)
+                or len(set(ids)) != len(ids)):
+            raise ValueError("That list no longer matches your campgrounds. Reload the page.")
+        changes = user_changes()
+        changes["order"] = [names[i] for i in ids]
+        _save(changes)
 
 
 def add(cg: dict, config_path: str):
@@ -67,6 +108,7 @@ def add(cg: dict, config_path: str):
         changes = user_changes()
         changes["added"].append(cg)
         changes["removed"] = [n for n in changes["removed"] if n != cg["name"]]
+        changes["settings"].pop(cg["name"], None)  # the new choice wins over an old one
         _save(changes)
 
 
@@ -209,7 +251,7 @@ def build(choice: dict) -> dict:
     try:
         info = place(int(choice["place_id"]))
         wanted = {int(f) for f in choice["facility_ids"]}
-        days = int(choice.get("days_ahead", 60))
+        days = int(choice.get("days_ahead", DEFAULT_DAYS))
         facing = int(choice.get("beach_facing", 240))
     except (KeyError, TypeError, ValueError) as e:
         raise ValueError(str(e) if str(e) == "Unknown park." else "Choose a park and at least one section.")
@@ -220,7 +262,8 @@ def build(choice: dict) -> dict:
     if broken:
         raise ValueError(f"ReserveCalifornia can't show availability for: {', '.join(broken)}. Untick and try again.")
     cg = {"name": info["name"], "provider": "reservecalifornia", "place_id": info["place_id"],
-          "facility_ids": sections, "days_ahead": max(14, min(183, days)), "min_nights": 1, "max_nights": 2,
+          "facility_ids": sections, "days_ahead": max(MIN_DAYS, min(MAX_DAYS, days)),
+          "slack_days_ahead": DEFAULT_DAYS, "min_nights": 1, "max_nights": 2,
           "weekends_only": bool(choice.get("weekends_only", True)),
           "skip_failed_sections": True}  # one flaky section shouldn't blank a park picked in the app
     if info["lat"] and info["lon"]:

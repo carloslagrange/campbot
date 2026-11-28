@@ -3,6 +3,7 @@
 # Campgrounds to watch. Add entries here; find IDs with:
 #   .venv/bin/python check.py --lookup "San Elijo"
 timezone: America/Los_Angeles
+# Per park, optional: slack_days_ahead limits how far ahead the Slack digest reports (the dashboard keeps days_ahead).
 
 campgrounds:
   - name: San Elijo SB

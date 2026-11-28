@@ -6,15 +6,45 @@
   const cache = new Map();
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
+  // Outside answers are also kept in the browser between page loads: Open-Meteo's free tier limits requests
+  // per minute and per hour, and reloading the dashboard (every park at once) used to ask for everything again.
+  const STORE = "wx:";
+  function stored(url, ttlMs) {
+    try {
+      const hit = JSON.parse(localStorage.getItem(STORE + url));
+      return hit && Date.now() - hit.t < ttlMs ? hit : null;
+    } catch { return null; }
+  }
+  function store(url, t, j) {
+    const put = () => localStorage.setItem(STORE + url, JSON.stringify({ t, j }));
+    try { put(); } catch {
+      try {  // full: drop expired and older entries, then try once more
+        Object.keys(localStorage).filter((k) => k.startsWith(STORE)).forEach((k) => localStorage.removeItem(k));
+        put();
+      } catch { /* too large to keep; the in-page cache still has it */ }
+    }
+  }
+
   async function getJSON(url, ttlMs = 15 * 60 * 1000) {
     const hit = cache.get(url);
     if (hit && Date.now() - hit.t < ttlMs) return hit.p;
+    const outside = /^https:/.test(url), kept = outside && stored(url, ttlMs);
+    if (kept) {
+      const p = Promise.resolve(kept.j);
+      cache.set(url, { t: kept.t, p });
+      return p;
+    }
+    const t = Date.now();
     const p = fetch(url).then(async (r) => {
       const j = await r.json().catch(() => ({}));
-      if (!r.ok || j.error) throw new Error((j && (j.reason || j.error)) || r.statusText);
+      if (!r.ok || j.error) {
+        throw new Error(r.status === 429 ? "The weather service is busy (too many requests). Try again in a few minutes."
+          : (j && (j.reason || j.error)) || r.statusText);
+      }
+      if (outside) store(url, t, j);
       return j;
     });
-    cache.set(url, { t: Date.now(), p });
+    cache.set(url, { t, p });
     p.catch(() => cache.delete(url));
     return p;
   }
@@ -229,7 +259,7 @@
 
     if (fc.status === "fulfilled" && !inForecast) {
       try {
-        const k = climatology(await getJSON(archiveURL(cg), 24 * 3600e3), stay);
+        const k = climatology(await getJSON(archiveURL(cg), 30 * 24 * 3600e3), stay);
         const box = el.querySelector("#wx-clim");
         if (box) box.outerHTML = `
           <div class="wx-grid">

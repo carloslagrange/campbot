@@ -20,8 +20,11 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 import campgrounds  # noqa: E402
 import check  # noqa: E402
+import highlights  # noqa: E402
 import snapshot  # noqa: E402
+import watches  # noqa: E402
 from providers import reservecalifornia  # noqa: E402
+import aerial_builds  # noqa: E402
 
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 CONFIG = os.environ.get("CAMP_CONFIG", os.path.join(ROOT, "config.yaml"))
@@ -86,6 +89,17 @@ def find_cg(cfg: dict, cg_slug: str):
     return next((c for c in cfg["campgrounds"] if slug(c["name"]) == cg_slug), None)
 
 
+def _aerial_info(name: str, entry: dict) -> dict:
+    scene = aerial_builds.scene_path(slug(name) + ".json", STATIC)
+    built = os.path.exists(scene)
+    return {
+        "aerial": built,
+        "aerial_version": int(os.path.getmtime(scene)) if built else None,
+        "aerial_build": aerial_builds.status(name),
+        "aerial_rough": [f["facility_id"] for f in entry.get("facilities") or [] if f.get("position") == "estimated"],
+    }
+
+
 def campgrounds_payload() -> list:
     cfg, snap = load_config(), snapshot.load()["campgrounds"]
     out = []
@@ -104,11 +118,62 @@ def campgrounds_payload() -> list:
             "lat": sum(p[0] for p in pts) / len(pts) if pts else c.get("lat"),
             "lon": sum(p[1] for p in pts) / len(pts) if pts else c.get("lon"),
             "coastal": bool(c.get("tide_station") or c.get("surf_buoy") or c.get("beach_facing") is not None),
-            "aerial": os.path.exists(os.path.join(STATIC, "scene", slug(c["name"]) + ".json")),
+            **_aerial_info(c["name"], entry),
+            "days_ahead": int(c.get("days_ahead", campgrounds.DEFAULT_DAYS)),
+            "max_date": entry.get("max_date"),
             "fetched_at": entry.get("fetched_at"),
             "has_data": bool(entry),
         })
     return out
+
+
+def _home_parks() -> list:
+    return [{"id": slug(c["name"]), "name": c["name"],
+             "coastal": bool(c.get("tide_station") or c.get("surf_buoy") or c.get("beach_facing") is not None)}
+            for c in load_config()["campgrounds"]]
+
+
+def home_payload() -> dict:
+    """The Home page's feed of hard-to-get openings and the booking window (from the snapshot only)."""
+    snap = snapshot.load()["campgrounds"]
+    return {"coveted": highlights.coveted(snap, _home_parks()), "releases": highlights.release_calendar(snap)}
+
+
+def find_payload(q: dict) -> dict:
+    one = lambda k, d="": q.get(k, [d])[0]
+    many = lambda k: [x for x in one(k).split(",") if x]
+    try:
+        nights = max(1, min(14, int(one("nights", "2") or 2)))
+        checkin = one("checkin") or None
+        if checkin:
+            datetime.strptime(checkin, "%Y-%m-%d")
+    except ValueError:
+        raise ValueError("Choose a check-in date and number of nights.")
+    return highlights.find(snapshot.load()["campgrounds"], _home_parks(), checkin, nights,
+                           mode="weekends" if one("mode") == "weekends" else "dates", ids=set(many("parks")),
+                           where=one("where", "all") if one("where") in ("beach", "inland") else "all",
+                           types=many("types"), premium=one("premium") == "1")
+
+
+def watches_payload() -> dict:
+    data, cfg = watches.read(), load_config()
+    parks = {c["name"]: c for c in cfg["campgrounds"]}
+    items = []
+    for w in data["items"]:
+        cg = parks.get(w["park"])
+        link = cg and check.booking_url(cg)
+        found = [{**f, "url": link(datetime.strptime(f["date"], "%Y-%m-%d").date(),
+                                   min(f["nights"], watches.MAX_NIGHTS)) if link else None}
+                 for f in w.get("found") or []]
+        now = watches.today().isoformat()
+        passed = bool(w["checkin"]) and (w["until"] <= now if w.get("until") else w["checkin"] < now)
+        items.append({**{k: w.get(k) for k in ("id", "park", "checkin", "until", "nights", "sites", "label", "weekends",
+                                              "checked_at", "error")},
+                      "cg": slug(w["park"]), "found": [] if passed else found,
+                      "note": "passed" if passed else "removed" if not cg else w.get("note")})
+    return {"items": items, "settings": data["settings"], "ran_at": data["ran_at"],
+            "requests_per_day": watches.requests_per_day(data, parks),
+            "choices": {"dated": watches.DATED_CHOICES, "any": watches.ANY_CHOICES}}
 
 
 def refresh(cg: dict) -> dict:
@@ -153,6 +218,24 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json({"error": "Open the dashboard at its local address."}, 403)
         if u.path == "/api/campgrounds":
             return self._json(campgrounds_payload())
+        if u.path == "/api/watches":
+            return self._json(watches_payload())
+        if u.path == "/api/home":
+            return self._json(home_payload())
+        if u.path == "/api/lookup":
+            try:
+                one = lambda k, d="": q.get(k, [d])[0]
+                return self._json(highlights.live(int(one("place")), one("checkin"), int(one("nights", "2") or 2),
+                                                  [x for x in one("types").split(",") if x], one("premium") == "1"))
+            except ValueError as e:
+                return self._json({"error": str(e) or "Choose a park and dates."}, 400)
+            except Exception as e:
+                return self._json({"error": f"ReserveCalifornia didn't answer: {e}"}, 502)
+        if u.path == "/api/find":
+            try:
+                return self._json(find_payload(q))
+            except ValueError as e:
+                return self._json({"error": str(e)}, 400)
         if u.path == "/api/removed":
             return self._json([c["name"] for c in campgrounds.restorable(CONFIG)])
         if u.path in ("/api/search", "/api/place"):
@@ -181,7 +264,53 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json({"error": f"Buoy unavailable: {e}"}, 502)
         if u.path.startswith("/api/"):
             return self._json({"error": "Not found"}, 404)
+        scene = re.fullmatch(r"/scene/([a-z0-9\-]+\.(json|bin|jpg))", u.path)
+        if scene:
+            return self._scene(scene.group(1))
         return super().do_GET()
+
+    def _scene(self, leaf: str):
+        try:
+            with open(aerial_builds.scene_path(leaf, STATIC), "rb") as f:
+                data = f.read()
+        except OSError:
+            return self._json({"error": "No aerial model"}, 404)
+        self.send_response(200)
+        self.send_header("Content-Type", {"json": "application/json", "jpg": "image/jpeg"}.get(
+            leaf.rsplit(".", 1)[1], "application/octet-stream"))
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _aerial(self, path, q):
+        """Start a build, or save hand-set site positions and rebuild."""
+        cg = find_cg(load_config(), q.get("cg", [""])[0])
+        if not cg:
+            return self._json({"error": "Unknown campground"}, 404)
+        entry = snapshot.load()["campgrounds"].get(cg["name"])
+        if not entry:
+            return self._json({"error": "Press Refresh for this park first."}, 409)
+        if path == "/api/align":
+            try:
+                body = self._body()
+                with _refresh_lock:
+                    aerial_builds.save_alignment(cg, entry, int(body["facility_id"]), body["geo"])
+                    snapshot.relocate(cg)
+            except (KeyError, TypeError, ValueError) as e:
+                return self._json({"error": str(e) or "Bad request."}, 400)
+        aerial_builds.start(cg, CONFIG, _refresh_lock)
+        return self._json({"build": aerial_builds.status(cg["name"])}, 202)
+
+    def _body(self, limit: int = 10_000) -> dict:
+        if (self.headers.get("Content-Type") or "").split(";")[0] != "application/json":
+            raise ValueError("Expected JSON")
+        length = int(self.headers.get("Content-Length") or 0)
+        if not 0 < length <= limit:
+            raise ValueError("Bad request.")
+        body = json.loads(self.rfile.read(length))
+        if not isinstance(body, dict):
+            raise ValueError("Bad request.")
+        return body
 
     def _local_host(self) -> bool:
         """Refuse requests addressed to some other name (a web page rebinding its domain to this computer)."""
@@ -221,6 +350,11 @@ class Handler(SimpleHTTPRequestHandler):
             choice = json.loads(self.rfile.read(length))
             if not isinstance(choice, dict):
                 raise ValueError("Bad request.")
+            if "window" in choice:
+                return self._set_window(choice)
+            if "order" in choice:
+                campgrounds.set_order(choice["order"], CONFIG)
+                return self._json({"ok": True})
             if choice.get("restore"):
                 campgrounds.restore(str(choice["restore"]))
                 return self._json({"id": slug(str(choice["restore"]))})
@@ -232,10 +366,53 @@ class Handler(SimpleHTTPRequestHandler):
         except Exception as e:
             return self._json({"error": f"Couldn't add the campground: {e}"}, 502)
 
+    def _watches(self, path, q):
+        """Add a watch, change the schedule, or check one now. Checks from here never post to Slack."""
+        try:
+            if path == "/api/watches/check":
+                watches.run(CONFIG, only=q.get("id", [""])[0], force=True)
+            elif path == "/api/watches/settings":
+                watches.save_settings(self._body())
+            elif path == "/api/watches":
+                body = self._body(80_000)  # may name several hundred sites
+                cg = find_cg(load_config(), str(body.get("cg", "")))
+                entry = cg and snapshot.load()["campgrounds"].get(cg["name"])
+                if not entry:
+                    raise ValueError("Choose a park that has been refreshed at least once.")
+                item = watches.build(body, cg, entry)
+                watches.add(item)
+                watches.run(CONFIG, only=item["id"], force=True, baseline=True)  # open already: not announced
+            else:
+                return self._json({"error": "Not found"}, 404)
+        except ValueError as e:
+            return self._json({"error": str(e)}, 400)
+        return self._json(watches_payload())
+
+    def _set_window(self, choice):
+        """Save how far ahead to search a park, then fetch it again."""
+        cg = find_cg(load_config(), str(choice["window"]))
+        if not cg:
+            return self._json({"error": "Unknown campground"}, 404)
+        campgrounds.set_window(cg["name"], choice.get("days_ahead"), CONFIG)
+        saved = {"id": slug(cg["name"])}
+        if not _refresh_lock.acquire(timeout=120):
+            return self._json({**saved, "warning": "Another refresh is running. Press Refresh shortly."})
+        try:
+            refresh(find_cg(load_config(), saved["id"]))
+            _last_refresh[cg["name"]] = time.time()
+        except Exception as e:
+            saved["warning"] = f"Couldn't fetch availability ({e}). Press Refresh later."
+        finally:
+            _refresh_lock.release()
+        return self._json(saved)
+
     def do_DELETE(self):
         u = urlparse(self.path)
         if not self._trusted_change():
             return self._json({"error": "Not allowed"}, 403)
+        if u.path == "/api/watches":
+            watches.remove(parse_qs(u.query).get("id", [""])[0])
+            return self._json(watches_payload())
         if u.path != "/api/campgrounds":
             return self._json({"error": "Not found"}, 404)
         cg = find_cg(load_config(), parse_qs(u.query).get("cg", [""])[0])
@@ -257,6 +434,10 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json({"error": "Not allowed"}, 403)
         if u.path == "/api/campgrounds":
             return self._add()
+        if u.path.startswith("/api/watches"):
+            return self._watches(u.path, parse_qs(u.query))
+        if u.path in ("/api/aerial", "/api/align"):
+            return self._aerial(u.path, parse_qs(u.query))
         if u.path != "/api/refresh":
             return self._json({"error": "Not found"}, 404)
         cg = find_cg(load_config(), parse_qs(u.query).get("cg", [""])[0])
@@ -348,10 +529,15 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(data)
 
 
+class Server(ThreadingHTTPServer):
+    # A page load asks for many files at once; the default queue of 5 resets the overflow.
+    request_queue_size = 64
+
+
 def main():
     if not os.path.exists(CONFIG):
         sys.exit(f"{CONFIG} not found. Start with: cp config.example.yaml config.yaml")
-    srv = ThreadingHTTPServer((HOST, PORT), Handler)
+    srv = Server((HOST, PORT), Handler)
     print(f"CampBot dashboard on http://{HOST}:{PORT}", flush=True)
     srv.serve_forever()
 

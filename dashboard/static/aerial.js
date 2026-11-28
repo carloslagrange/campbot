@@ -46,7 +46,8 @@ function rng(seed) {
 
 function loadScene(id) {
   if (!files.has(id)) {
-    const url = (ext) => `scene/${encodeURIComponent(id)}.${ext}`;
+    const [park, version] = id.split("@");  // a rebuilt scene has a new version, so it is loaded afresh
+    const url = (ext) => `scene/${encodeURIComponent(park)}.${ext}?v=${version || ""}`;
     const get = (ext) => fetch(url(ext)).then((r) => {
       if (!r.ok) throw new Error("No aerial model for this park yet. See tools/scene/README.md.");
       return r;
@@ -540,7 +541,10 @@ class View {
     renderer.domElement.setAttribute("role", "img");
     renderer.domElement.setAttribute("aria-label", `${S.name} aerial model. Open sites are listed below the map.`);
     const scene = (this.scene = new THREE.Scene());
-    scene.background = skyTexture(C); scene.fog = new THREE.Fog(C.sky, ...C.fog);
+    // Parks whose sections lie kilometres apart need to be seen from farther out, with the haze pushed back.
+    this.farthest = Math.max(1700, Math.hypot(T.x1 - T.x0, T.y1 - T.y0) * 1.5);
+    const haze = this.farthest / 1700, fog = C.fog.map((v) => v * haze);
+    scene.background = skyTexture(C); scene.fog = new THREE.Fog(C.sky, ...fog);
     scene.add(new THREE.HemisphereLight(C.hemi[0], C.hemi[1], C.hemi[2]));
     const sun = (this.sun = new THREE.DirectionalLight(C.sun, C.sunI));
     sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.6;
@@ -552,20 +556,20 @@ class View {
       b.heading = headingToRoad(b, S);
       return b;
     });
-    const rand = rng(this.id);
+    const rand = rng(this.id.split("@")[0]);
     scene.add(terrainMesh(T, groundTexture(S, T, C, this.base, rand)));
-    const sea = water(S, T, C); this.sea = sea.uniforms; scene.add(sea.mesh);
+    const sea = water(S, T, { ...C, fog }); this.sea = sea.uniforms; scene.add(sea.mesh);
     scene.add(buildings(S, T, C, this.base.filter((s) => s.kind === "cottage"), rand));
     scene.add(vegetation(S, T, C, this.base, rand));
     scene.add(stairways(S, T, C));
     if (S.rocks.length) scene.add(boulders(S, T, C));
     this.siteGroup = new THREE.Group(); scene.add(this.siteGroup);
 
-    this.camera = new THREE.PerspectiveCamera(34, 1.6, 2, 6000);
+    this.camera = new THREE.PerspectiveCamera(34, 1.6, 2, 6000 * haze);
     // Capture-phase: plain scrolling moves the page; pinch (ctrl) or ⌘-scroll zooms the model.
     this.wrap.addEventListener("wheel", (e) => { if (!e.ctrlKey && !e.metaKey) e.stopPropagation(); }, { capture: true });
     const controls = (this.controls = new OrbitControls(this.camera, renderer.domElement));
-    controls.maxPolarAngle = 1.32; controls.minDistance = 45; controls.maxDistance = 1700; controls.screenSpacePanning = false;
+    controls.maxPolarAngle = 1.32; controls.minDistance = 45; controls.maxDistance = this.farthest; controls.screenSpacePanning = false;
     controls.addEventListener("change", () => { this.shown = { position: this.camera.position.clone(), target: controls.target.clone() }; this.dirty = true; this.request(); });
     controls.addEventListener("start", () => (this.flight = null));  // the user takes over
     this.wrap.querySelector(".av-tools").addEventListener("click", (e) => { e.stopPropagation(); const b = e.target.closest("[data-av]"); if (b) this.tool(b.dataset.av); });
@@ -619,7 +623,8 @@ class View {
     const flames = [];
     gear.traverse((o) => o.userData.flame != null && flames.push(o));
     flames.forEach((o) => { this.siteGroup.attach(o); this.flames.push(o); });
-    this.siteGroup.add(...mergeProps(gear));
+    const merged = mergeProps(gear);
+    if (merged.length) this.siteGroup.add(...merged);
     this.highlight = highlight; this.dirty = true;
     this.renderer.shadowMap.needsUpdate = true;
     this.request();
@@ -632,11 +637,22 @@ class View {
     if (this.S.water) facing = 180;  // no ocean to look in from: view from the south
     const list = this.items.filter((s) => section === "all" || String(s.facility_id) === String(section));
     const pts = (list.length ? list : this.items).map((s) => s.pos);
+    if (!pts.length) pts.push(new THREE.Vector3(0, this.T.height(0, 0), 0));
     const box = new THREE.Box3().setFromPoints(pts), target = box.getCenter(new THREE.Vector3());
     const f = (facing * Math.PI) / 180;
-    const dir = new THREE.Vector3(Math.sin(f) * Math.cos(PITCH), Math.sin(PITCH), -Math.cos(f) * Math.cos(PITCH));
+    // In hilly parks, look down more steeply until the ground in front no longer hides the sites.
+    let pitch = PITCH;
+    const hidden = (a) => pts.filter((_, i) => i % Math.ceil(pts.length / 24) === 0).filter((p) => {
+      for (let d = 15; d < 600; d += 12) {
+        const x = p.x + Math.sin(f) * d, y = -p.z + Math.cos(f) * d;
+        if (this.T.height(x, y) > p.y + d * Math.tan(a) + 3) return true;
+      }
+      return false;
+    }).length;
+    while (pitch < 1.15 && hidden(pitch) > 3) pitch += 0.08;
+    const dir = new THREE.Vector3(Math.sin(f) * Math.cos(pitch), Math.sin(pitch), -Math.cos(f) * Math.cos(pitch));
     let dist = 90;
-    for (; dist < 1500; dist *= 1.06) {
+    for (; dist < this.farthest - 200; dist *= 1.06) {
       this.camera.position.copy(target).addScaledVector(dir, dist); this.camera.lookAt(target); this.camera.updateMatrixWorld();
       if (pts.every((p) => { const v = p.clone().project(this.camera); return Math.abs(v.x) < 0.92 && v.y < 0.55 && v.y > -0.75; })) break;
     }
@@ -680,7 +696,7 @@ class View {
     this.flight = null;
     if (what === "reset") return this.glide({ position: this.camera.position, target: t }, this.home, 800);
     else {
-      if (what === "in" || what === "out") off.setLength(Math.max(45, Math.min(1700, off.length() * (what === "in" ? 0.75 : 1.33))));
+      if (what === "in" || what === "out") off.setLength(Math.max(45, Math.min(this.farthest, off.length() * (what === "in" ? 0.75 : 1.33))));
       else off.applyAxisAngle(new THREE.Vector3(0, 1, 0), (what === "left" ? -1 : 1) * Math.PI / 8);
       this.camera.position.copy(t).add(off);
     }

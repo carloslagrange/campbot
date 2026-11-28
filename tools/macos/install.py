@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Set up CampBot to run on its own on macOS (launchd), from wherever this folder is.
 
-  python3 tools/macos/install.py              # dashboard at login, checks at 8:01 and 17:01
+  python3 tools/macos/install.py              # dashboard at login, checks at 8:01 and 17:01, watch list every 5 min
   python3 tools/macos/install.py --uninstall
 
---agents-dir DIR --no-load writes the two files elsewhere without starting anything.
+--agents-dir DIR --no-load writes the files elsewhere without starting anything.
 """
 import argparse
 import os
@@ -19,6 +19,7 @@ LOGS = os.path.expanduser("~/Library/Logs")
 def agents():
     python = os.path.join(ROOT, ".venv", "bin", "python")
     check_log, dash_log = os.path.join(LOGS, "campbot.log"), os.path.join(LOGS, "campbot-dashboard.log")
+    watch_log = os.path.join(LOGS, "campbot-watch.log")
     return {
         "local.campbot.check": {
             "ProgramArguments": ["/bin/bash", os.path.join(ROOT, "run.sh")],
@@ -29,6 +30,12 @@ def agents():
             "ProgramArguments": [python, os.path.join(ROOT, "dashboard", "server.py")],
             "RunAtLoad": True, "KeepAlive": True, "ThrottleInterval": 10,
             "StandardOutPath": dash_log, "StandardErrorPath": dash_log,
+        },
+        # Only asks ReserveCalifornia about watches that are due under the schedule set in the dashboard.
+        "local.campbot.watch": {
+            "ProgramArguments": ["/bin/bash", os.path.join(ROOT, "watch.sh")],
+            "StartInterval": 300, "RunAtLoad": True,
+            "StandardOutPath": watch_log, "StandardErrorPath": watch_log,
         },
     }
 

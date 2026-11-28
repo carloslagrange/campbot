@@ -16,6 +16,7 @@ CONFIG_URL = "https://www.reservecalifornia.com/config.json"
 FALLBACK_BASE = "https://california-rdr.prod.cali.rd12.recreation-management.tylerapp.com/rdr"
 CHUNK_DAYS = 14
 _base_cache = None
+_booking_limit: date | None = None  # last date the API says can be booked
 FACILITY_INFO: dict[int, dict] = {}   # facility_id -> name, map image, lat/lon (filled by parse_grid)
 MAP_IMAGE_BASE = "https://www.reservecalifornia.com/images/"
 
@@ -43,6 +44,11 @@ def _base() -> str:
     return _base_cache
 
 
+def booking_limit() -> date | None:
+    """The furthest bookable night, once any availability has been read."""
+    return _booking_limit
+
+
 def _grid(facility_id: int, start: date, end: date) -> dict:
     payload = {
         "FacilityId": facility_id,
@@ -57,10 +63,16 @@ def _grid(facility_id: int, start: date, end: date) -> dict:
         "UnitCategoryId": 0,
         "UnitTypesGroupIds": [],
     }
-    return request_json(
+    data = request_json(
         "POST", f"{_base()}/search/grid", json=payload,
         headers={"Content-Type": "application/json"},
     )
+    global _booking_limit
+    try:
+        _booking_limit = date.fromisoformat(str(data.get("MaxDate"))[:10])
+    except ValueError:
+        pass
+    return data
 
 
 def section_works(facility_id: int) -> bool:
@@ -99,9 +111,11 @@ def parse_grid(data: dict, section: str, sites: dict, start: date, end: date, fa
                  lat=_coord(mi.get("Latitude")), lon=_ca_lon(mi.get("Longitude"))),
         )
         for s in (u.get("Slices") or {}).values():
-            if s.get("IsFree"):
-                d = datetime.fromisoformat(s["Date"][:10]).date()
-                if start <= d <= end:
+            d = datetime.fromisoformat(s["Date"][:10]).date()
+            if start <= d <= end:
+                # Dates that haven't been released yet have no entry at all, booked or free.
+                site.listed_through = max(d, site.listed_through or d)
+                if s.get("IsFree"):
                     site.available_dates.add(d)
 
 
@@ -149,7 +163,7 @@ def fetch(cg: dict, start: date, end: date) -> list[Site]:
         found: dict[str, Site] = {}
         d = start
         try:
-            while d <= end:
+            while d <= end and not (_booking_limit and d > _booking_limit):
                 chunk_end = min(d + timedelta(days=CHUNK_DAYS - 1), end)
                 parse_grid(_grid(int(fid), d, chunk_end), str(label), found, start, end, int(fid))
                 d = chunk_end + timedelta(days=1)

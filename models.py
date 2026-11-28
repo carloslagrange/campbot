@@ -14,3 +14,4 @@ class Site:
     map_y: float | None = None
     lat: float | None = None     # per-site GPS, when the provider has it
     lon: float | None = None
+    listed_through: date | None = None  # last night the provider lists at all, if it says
