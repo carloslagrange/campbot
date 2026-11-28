@@ -1,7 +1,8 @@
 # CampBot
 
-Watches for open campsites on ReserveCalifornia and Recreation.gov, shows them in a local dashboard, and can post a
-digest to Slack. No AI calls. It starts with no parks: you add the ones you want.
+Watches for open campsites on ReserveCalifornia and Recreation.gov, shows them in a local dashboard, and alerts you
+when something you're watching opens, by iMessage, a Mac notification or Slack. No AI calls. It starts with no
+parks: you add the ones you want.
 
 CampBot is unofficial. It does not book anything, and ReserveCalifornia's interface may change or stop working.
 Please keep checks infrequent.
@@ -49,22 +50,67 @@ Weekend stays are marked 🏕️ and listed first. If results look wrong, use
 
 ## Alerts: iMessage, a Mac notification or Slack
 
-Good sites usually come from cancellations and get rebooked fast, so the watch list is most useful with alerts.
-Open **Alerts** in the sidebar and tick any of these (alerts go to every one you choose):
+Good sites usually come from cancellations and get rebooked fast, often within the hour, so the watch list is most
+useful with alerts. Open **Alerts** in the sidebar, tick any of the options below, and press **Save and send a test**.
+Each alert goes to every option you tick; with none ticked, alerts are off and watches only show what's open in the
+dashboard.
 
-- **iMessage** (recommended on a Mac): enter your phone number or Apple ID email. Messages on this Mac sends the
-  alert, so it reaches your phone for free. Messages must be signed in to iMessage; the first alert asks you to let
-  CampBot control Messages (choose OK, or allow it later in System Settings → Privacy & Security → Automation).
-- **Mac notification:** pops up on this Mac only.
-- **Slack:** paste an incoming webhook (api.slack.com/apps → Create New App → Incoming Webhooks → Add New Webhook,
-  then pick a channel). Slack can also get the twice-daily summary of open stays at 8:01 and 17:01.
+| | Reaches your phone | Setup | Cost |
+|---|---|---|---|
+| **iMessage** | Yes | Your phone number or Apple ID email | Free |
+| **Mac notification** | No, this Mac only | None | Free |
+| **Slack** | Yes, in the Slack app | An incoming webhook | Free |
 
-With none ticked, alerts are off; watches still show what's open in the dashboard.
+An alert names the park, the dates and the sites that opened, with a link to book on ReserveCalifornia, for example:
 
-Press **Save and send a test** to check they arrive. Settings are saved in `data/notify.json`, readable only by your account.
-A `SLACK_WEBHOOK_URL=...` line in `~/.config/camp-bot/env` also works, for setups without the dashboard.
+```text
+🔔 Watch list: San Elijo SB
+Fri, Dec 4 · 2 nights https://www.reservecalifornia.com/park/709/… | #21 Premium Hook Up, #39 Premium
+```
 
-To see what would be sent without sending it:
+### iMessage (recommended on a Mac)
+
+Messages on the Mac running CampBot sends the alert to the number or Apple ID you enter, so it arrives on your phone
+like any other text. To set it up:
+
+1. Open Messages on this Mac and make sure it is signed in to iMessage (Messages → Settings → iMessage).
+2. In **Alerts**, tick **iMessage** and enter your phone number with area code (e.g. `+1 555 555 0100`) or your
+   Apple ID email.
+3. Press **Save and send a test**. The first time, macOS asks whether CampBot's Python may control Messages: choose
+   **OK**. If you said no, allow it in System Settings → Privacy & Security → Automation.
+
+Sending to your own number shows up as a conversation with yourself. If the test says Messages isn't signed in to
+iMessage, or that macOS blocked it, the message says what to change.
+
+### Mac notification
+
+Tick **Mac notification**. Alerts pop up in the corner of this Mac's screen and stay in Notification Centre. macOS
+shows them as coming from Script Editor; if none appear, check that Script Editor is allowed to send notifications
+in System Settings → Notifications. Handy as a second option alongside iMessage or Slack.
+
+### Slack
+
+1. Go to [api.slack.com/apps](https://api.slack.com/apps) → **Create New App** → From scratch, and pick your
+   workspace.
+2. Open **Incoming Webhooks**, turn it on, choose **Add New Webhook to Workspace**, and pick a channel (a private
+   `#campsites` channel works well).
+3. Copy the webhook (it starts with `https://hooks.slack.com/`), tick **Slack** in **Alerts**, paste it, and press
+   **Save and send a test**.
+
+Slack can also get the **twice-daily summary** of open stays for every park, at 8:01 and 17:01; untick "Also post the
+twice-daily summary" to turn it off. The summary is only sent to Slack.
+
+Keep the webhook private: anyone who has it can post to that channel. CampBot stores it in `data/notify.json`,
+readable only by your account, never shows it in the dashboard again, and leaves it out of error messages. A
+`SLACK_WEBHOOK_URL=...` line in `~/.config/camp-bot/env` also works, for setups without the dashboard.
+
+### Good to know
+
+- Alerts are only sent while this computer is awake. The watch list checks on the schedule set in its dialog
+  (every 15 minutes for dated watches by default), and only if the scheduled jobs are installed (see below).
+- If an alert reaches at least one of your options, it isn't repeated; if it reaches none, it is tried again at the
+  next check.
+- To see what would be sent without sending anything:
 
 ```bash
 ./run.sh --dry-run
@@ -73,8 +119,6 @@ To see what would be sent without sending it:
 ```bash
 .venv/bin/python watch.py --dry-run
 ```
-
-Alerts are only sent while this computer is awake, and the watch list only checks on the schedule set in its dialog.
 
 ## Run automatically (macOS)
 
@@ -107,8 +151,8 @@ Logs are in `~/Library/Logs/campbot*.log`. On other systems, schedule `run.sh` w
 - **Park pages:** official site maps with live-coloured sites, a 3D **Aerial** model, satellite and street views,
   stats, weather, surf, water temperature, tides and wave buoy readings. Tents and RVs in the Aerial view are
   illustrations showing that a site is booked.
-- **Watch list** (binoculars): watch certain dates, a date range, or chosen sites on any date. Slack gets an alert
-  when something newly opens. Click a site on a map and choose **Add to watch list…**.
+- **Watch list** (binoculars): watch certain dates, a date range, or chosen sites on any date. You get an alert
+  (see Alerts above) when something newly opens. Click a site on a map and choose **Add to watch list…**.
 
 **Aerial views:** prebuilt models come with CampBot for San Elijo SB, San Clemente SB, Crystal Cove SP Beach Cottages,
 Doheny SB, South Carlsbad SB and Clear Lake SP; they appear if you add one of those parks. For other parks, tick
