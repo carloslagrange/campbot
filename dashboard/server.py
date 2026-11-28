@@ -1,0 +1,360 @@
+#!/usr/bin/env python3
+"""CampBot dashboard: a local web app (http://127.0.0.1:8765). Stdlib only.
+
+Serves dashboard/static/, the availability snapshot written by check.py, a live
+"refresh" for one campground, and a cache of ReserveCalifornia's official site maps.
+"""
+import json
+import os
+import re
+import sys
+import threading
+import time
+import urllib.request
+from datetime import datetime, timedelta
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, quote, unquote, urlparse
+from zoneinfo import ZoneInfo
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+import campgrounds  # noqa: E402
+import check  # noqa: E402
+import snapshot  # noqa: E402
+from providers import reservecalifornia  # noqa: E402
+
+STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
+CONFIG = os.environ.get("CAMP_CONFIG", os.path.join(ROOT, "config.yaml"))
+MAP_CACHE = os.path.join(snapshot.DATA_DIR, "maps")
+HOST = os.environ.get("CAMP_DASH_HOST", "127.0.0.1")
+PORT = int(os.environ.get("CAMP_DASH_PORT") or os.environ.get("PORT") or "8765")
+REFRESH_COOLDOWN = int(os.environ.get("CAMP_REFRESH_COOLDOWN", "300"))  # seconds per campground
+
+_refresh_lock = threading.Lock()
+_last_refresh: dict[str, float] = {}
+_buoy_cache: dict[str, tuple[float, dict]] = {}
+_unit_cache: dict[tuple, tuple[float, dict]] = {}
+UNIT_TTL = 6 * 3600
+UNIT_IMG_CACHE = os.path.join(snapshot.DATA_DIR, "units")
+BUOY_TTL = 600  # NDBC updates about every 30 min
+
+
+def _num(v):
+    try:
+        return None if v in ("MM", "", None) else float(v)
+    except ValueError:
+        return None
+
+
+def buoy(station: str) -> dict:
+    """Latest wave reading from an NDBC realtime2 file (no CORS there, so the server relays it)."""
+    hit = _buoy_cache.get(station)
+    if hit and time.time() - hit[0] < BUOY_TTL:
+        return hit[1]
+    req = urllib.request.Request(f"https://www.ndbc.noaa.gov/data/realtime2/{station}.txt",
+                                 headers={"User-Agent": "camp-availability-bot/1.0"})
+    lines = urllib.request.urlopen(req, timeout=20).read().decode().splitlines()
+    head = lines[0].lstrip("#").split()
+    rows = [dict(zip(head, ln.split())) for ln in lines[2:50] if ln.strip()]
+    waves = [r for r in rows if _num(r.get("WVHT")) is not None]
+    if not waves:
+        raise ValueError("no recent wave readings")
+    r = waves[0]
+    out = {
+        "station": station,
+        "time": f"{r['YY']}-{r['MM']}-{r['DD']}T{r['hh']}:{r['mm']}:00Z",
+        "wave_ft": round(_num(r["WVHT"]) * 3.28084, 1),
+        "period_s": _num(r.get("DPD")),
+        "avg_period_s": _num(r.get("APD")),
+        "direction_deg": _num(r.get("MWD")),
+        "water_f": round(_num(r["WTMP"]) * 9 / 5 + 32) if _num(r.get("WTMP")) is not None else None,
+        "trend": [{"time": f"{w['YY']}-{w['MM']}-{w['DD']}T{w['hh']}:{w['mm']}:00Z",
+                   "wave_ft": round(_num(w["WVHT"]) * 3.28084, 1)} for w in waves[:24]],
+    }
+    _buoy_cache[station] = (time.time(), out)
+    return out
+
+
+slug = campgrounds.slug
+
+
+def load_config() -> dict:
+    return campgrounds.load(CONFIG)
+
+
+def find_cg(cfg: dict, cg_slug: str):
+    return next((c for c in cfg["campgrounds"] if slug(c["name"]) == cg_slug), None)
+
+
+def campgrounds_payload() -> list:
+    cfg, snap = load_config(), snapshot.load()["campgrounds"]
+    out = []
+    for c in cfg["campgrounds"]:
+        entry = snap.get(c["name"]) or {}
+        pts = [(f["lat"], f["lon"]) for f in entry.get("facilities") or [] if f.get("lat") and f.get("lon")]
+        out.append({
+            "id": slug(c["name"]),
+            "name": c["name"],
+            "provider": c["provider"],
+            "place_id": c.get("place_id"),
+            "tide_station": c.get("tide_station"),
+            "surf_buoy": c.get("surf_buoy"),
+            "beach_facing": c.get("beach_facing"),
+            "premium": bool(c.get("premium", True)),
+            "lat": sum(p[0] for p in pts) / len(pts) if pts else c.get("lat"),
+            "lon": sum(p[1] for p in pts) / len(pts) if pts else c.get("lon"),
+            "coastal": bool(c.get("tide_station") or c.get("surf_buoy") or c.get("beach_facing") is not None),
+            "aerial": os.path.exists(os.path.join(STATIC, "scene", slug(c["name"]) + ".json")),
+            "fetched_at": entry.get("fetched_at"),
+            "has_data": bool(entry),
+        })
+    return out
+
+
+def refresh(cg: dict) -> dict:
+    """Live fetch one campground into the snapshot. Never touches Slack state."""
+    tz = ZoneInfo(load_config().get("timezone", "America/Los_Angeles"))
+    now = datetime.now(tz)
+    start = now.date() + timedelta(days=1)
+    end = start + timedelta(days=int(cg.get("days_ahead", 60)))
+    sites = check.load_campground(cg, start, end)
+    entry = snapshot.campground_entry(cg, sites, start, end, check.PROVIDERS[cg["provider"]], now)
+    snapshot.update({cg["name"]: entry})
+    return entry
+
+
+class Handler(SimpleHTTPRequestHandler):
+    def __init__(self, *a, **kw):
+        super().__init__(*a, directory=STATIC, **kw)
+
+    def log_message(self, fmt, *args):  # log API calls and errors only
+        if "/api/" in self.path or (len(args) > 1 and str(args[1])[:1] in "45"):
+            sys.stderr.write("%s %s\n" % (self.log_date_time_string(), fmt % args))
+
+    def end_headers(self):
+        if self.path.startswith("/api/"):
+            self.send_header("Cache-Control", "no-store")
+        elif not self.path.startswith("/mapimg/"):
+            self.send_header("Cache-Control", "no-cache")  # always pick up edited static files
+        super().end_headers()
+
+    def _json(self, obj, status=200):
+        body = json.dumps(obj).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        u = urlparse(self.path)
+        q = parse_qs(u.query)
+        if u.path.startswith("/api/") and not self._local_host():
+            return self._json({"error": "Open the dashboard at its local address."}, 403)
+        if u.path == "/api/campgrounds":
+            return self._json(campgrounds_payload())
+        if u.path == "/api/removed":
+            return self._json([c["name"] for c in campgrounds.restorable(CONFIG)])
+        if u.path in ("/api/search", "/api/place"):
+            return self._catalog(u.path, q)
+        if u.path == "/api/availability":
+            cg = find_cg(load_config(), q.get("cg", [""])[0])
+            if not cg:
+                return self._json({"error": "Unknown campground"}, 404)
+            entry = snapshot.load()["campgrounds"].get(cg["name"])
+            if not entry:
+                return self._json({"error": "No data yet. Press Refresh."}, 404)
+            return self._json(entry)
+        if u.path.startswith("/mapimg/"):
+            return self._map_image(unquote(u.path[len("/mapimg/"):]))
+        if u.path == "/api/unit":
+            return self._unit(q)
+        if u.path.startswith("/unitimg/"):
+            return self._unit_image(u.path[len("/unitimg/"):])
+        if u.path == "/api/buoy":
+            st = q.get("station", [""])[0]
+            if not re.fullmatch(r"[A-Za-z0-9]{4,8}", st):
+                return self._json({"error": "Bad station"}, 400)
+            try:
+                return self._json(buoy(st.upper()))
+            except Exception as e:
+                return self._json({"error": f"Buoy unavailable: {e}"}, 502)
+        if u.path.startswith("/api/"):
+            return self._json({"error": "Not found"}, 404)
+        return super().do_GET()
+
+    def _local_host(self) -> bool:
+        """Refuse requests addressed to some other name (a web page rebinding its domain to this computer)."""
+        if HOST not in ("127.0.0.1", "localhost", "::1"):
+            return True
+        name = urlparse("//" + (self.headers.get("Host") or "")).hostname
+        return name in ("127.0.0.1", "localhost", "::1")
+
+    def _trusted_change(self) -> bool:
+        """Changes must come from the dashboard's own page, not from another website open in the browser."""
+        origin = self.headers.get("Origin")
+        return self._local_host() and (not origin or urlparse(origin).netloc == self.headers.get("Host"))
+
+    def _catalog(self, path, q):
+        try:
+            if path == "/api/search":
+                text = q.get("q", [""])[0].strip()[:60]
+                if len(text) < 3:
+                    return self._json([])
+                tracked = {c.get("place_id") for c in load_config()["campgrounds"]}
+                return self._json([{**r, "tracked": r["place_id"] in tracked} for r in campgrounds.search(text)])
+            info = campgrounds.place(int(q.get("id", [""])[0]))
+            info["beach"] = campgrounds.looks_like_beach(info["name"], info["lat"], info["lon"])
+            return self._json(info)
+        except ValueError:
+            return self._json({"error": "Unknown park"}, 404)
+        except Exception as e:
+            return self._json({"error": f"ReserveCalifornia didn't answer: {e}"}, 502)
+
+    def _add(self):
+        if (self.headers.get("Content-Type") or "").split(";")[0] != "application/json":
+            return self._json({"error": "Expected JSON"}, 415)
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            if not 0 < length <= 10_000:
+                raise ValueError("Bad request.")
+            choice = json.loads(self.rfile.read(length))
+            if not isinstance(choice, dict):
+                raise ValueError("Bad request.")
+            if choice.get("restore"):
+                campgrounds.restore(str(choice["restore"]))
+                return self._json({"id": slug(str(choice["restore"]))})
+            cg = campgrounds.build(choice)
+            campgrounds.add(cg, CONFIG)
+            return self._json({"id": slug(cg["name"])}, 201)
+        except ValueError as e:
+            return self._json({"error": str(e)}, 400)
+        except Exception as e:
+            return self._json({"error": f"Couldn't add the campground: {e}"}, 502)
+
+    def do_DELETE(self):
+        u = urlparse(self.path)
+        if not self._trusted_change():
+            return self._json({"error": "Not allowed"}, 403)
+        if u.path != "/api/campgrounds":
+            return self._json({"error": "Not found"}, 404)
+        cg = find_cg(load_config(), parse_qs(u.query).get("cg", [""])[0])
+        if not cg:
+            return self._json({"error": "Unknown campground"}, 404)
+        if not _refresh_lock.acquire(timeout=60):  # don't let a running refresh write it back
+            return self._json({"error": "A refresh is running. Try again in a moment."}, 409)
+        try:
+            campgrounds.remove(cg["name"], CONFIG)
+            snapshot.remove(cg["name"])
+            _last_refresh.pop(cg["name"], None)
+        finally:
+            _refresh_lock.release()
+        return self._json({"removed": cg["name"]})
+
+    def do_POST(self):
+        u = urlparse(self.path)
+        if not self._trusted_change():
+            return self._json({"error": "Not allowed"}, 403)
+        if u.path == "/api/campgrounds":
+            return self._add()
+        if u.path != "/api/refresh":
+            return self._json({"error": "Not found"}, 404)
+        cg = find_cg(load_config(), parse_qs(u.query).get("cg", [""])[0])
+        if not cg:
+            return self._json({"error": "Unknown campground"}, 404)
+        wait = REFRESH_COOLDOWN - (time.time() - _last_refresh.get(cg["name"], 0))
+        if wait > 0:
+            return self._json({"error": f"Refreshed recently. Try again in {int(wait // 60) + 1} min.",
+                               "retry_after": int(wait)}, 429)
+        if not _refresh_lock.acquire(blocking=False):
+            return self._json({"error": "A refresh is already running."}, 409)
+        try:
+            _last_refresh[cg["name"]] = time.time()
+            return self._json(refresh(cg))
+        except Exception as e:
+            _last_refresh.pop(cg["name"], None)
+            return self._json({"error": f"Refresh failed: {e}"}, 502)
+        finally:
+            _refresh_lock.release()
+
+    def _unit(self, q):
+        try:
+            unit = int(q.get("unit", [""])[0])
+            day = datetime.strptime(q.get("date", [""])[0], "%Y-%m-%d").date()
+            nights = max(1, min(30, int(q.get("nights", ["1"])[0])))
+        except ValueError:
+            return self._json({"error": "Bad unit, date or nights"}, 400)
+        key = (unit, day.isoformat(), nights)
+        hit = _unit_cache.get(key)
+        if hit and time.time() - hit[0] < UNIT_TTL:
+            return self._json(hit[1])
+        try:
+            data = reservecalifornia.unit_details(unit, day, nights)
+        except Exception as e:
+            return self._json({"error": f"Site details unavailable: {e}"}, 502)
+        data["image"] = f"/unitimg/{unit}.jpg" if data["images"] else None
+        _unit_cache[key] = (time.time(), data)
+        return self._json(data)
+
+    def _unit_image(self, name: str):
+        m = re.fullmatch(r"(\d{1,9})\.jpg", name)
+        if not m:
+            return self._json({"error": "Bad image"}, 400)
+        path = os.path.join(UNIT_IMG_CACHE, name)
+        if not os.path.exists(path):
+            try:
+                req = urllib.request.Request(f"{reservecalifornia.UNIT_IMAGE_BASE}ParkImages/Units/{m.group(1)}.jpg",
+                                             headers={"User-Agent": "camp-availability-bot/1.0"})
+                data = urllib.request.urlopen(req, timeout=30).read()
+            except Exception as e:
+                return self._json({"error": f"Photo unavailable: {e}"}, 404)
+            os.makedirs(UNIT_IMG_CACHE, exist_ok=True)
+            with open(path + ".tmp", "wb") as f:
+                f.write(data)
+            os.replace(path + ".tmp", path)
+        with open(path, "rb") as f:
+            data = f.read()
+        self.send_response(200)
+        self.send_header("Content-Type", "image/jpeg")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "max-age=604800")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _map_image(self, rel: str):
+        # Only ReserveCalifornia facility maps, e.g. California/Facilities/SE_709_Middle_Section.jpg
+        # Names often carry punctuation, e.g. C_SantaRosa(sites301-380).jpg or "&"; never a further path.
+        if not re.fullmatch(r"California/Facilities/[A-Za-z0-9_.\- ()&,'+]+\.(?i:jpg|jpeg|png)", rel) or ".." in rel:
+            return self._json({"error": "Bad image path"}, 400)
+        path = os.path.join(MAP_CACHE, rel.replace("/", "__"))
+        if not os.path.exists(path):
+            try:
+                req = urllib.request.Request(reservecalifornia.MAP_IMAGE_BASE + quote(rel),
+                                             headers={"User-Agent": "camp-availability-bot/1.0"})
+                data = urllib.request.urlopen(req, timeout=30).read()
+            except Exception as e:
+                return self._json({"error": f"Map image unavailable: {e}"}, 502)
+            os.makedirs(MAP_CACHE, exist_ok=True)
+            with open(path + ".tmp", "wb") as f:
+                f.write(data)
+            os.replace(path + ".tmp", path)
+        with open(path, "rb") as f:
+            data = f.read()
+        self.send_response(200)
+        self.send_header("Content-Type", "image/png" if rel.endswith(".png") else "image/jpeg")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "max-age=86400")
+        self.end_headers()
+        self.wfile.write(data)
+
+
+def main():
+    if not os.path.exists(CONFIG):
+        sys.exit(f"{CONFIG} not found. Start with: cp config.example.yaml config.yaml")
+    srv = ThreadingHTTPServer((HOST, PORT), Handler)
+    print(f"CampBot dashboard on http://{HOST}:{PORT}", flush=True)
+    srv.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

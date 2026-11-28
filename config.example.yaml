@@ -1,0 +1,95 @@
+# Sample configuration. Copy it to config.yaml and edit your copy:
+#   cp config.example.yaml config.yaml
+# Campgrounds to watch. Add entries here; find IDs with:
+#   .venv/bin/python check.py --lookup "San Elijo"
+timezone: America/Los_Angeles
+
+campgrounds:
+  - name: San Elijo SB
+    provider: reservecalifornia
+    place_id: 709          # used for the booking link
+    tide_station: "9410230"   # NOAA tide predictions (La Jolla), for the dashboard
+    surf_buoy: "46274"     # NDBC/CDIP wave buoy (Leucadia Nearshore, 5 km)
+    beach_facing: 255       # degrees the beach faces, for surf exposure and offshore wind
+    # facility_id: label shown in the message (one id per section; find with --lookup).
+    facility_ids:
+      665: "Middle Section (sites 1-39, 93-128)"
+      666: "Northern Section (sites 130-171)"
+      670: "Southern Section (sites 40-92)"
+    # Pixel (official map) -> [lat, lon] affine per facility, for satellite/street site pins.
+    # Fitted by tools/georef (landmarks or OSM road matching); typical error a few meters.
+    site_geo:
+      665: [[-2.9793e-06, -1.2605e-06, 33.0215017315], [1.8239e-06, -2.5794e-06, -117.2836831195]]   # landmarks, ~2.8 m
+      666: [[-2.8207e-06, -2.1042e-06, 33.0244034032], [1.4771e-06, -2.2106e-06, -117.2851868528]]   # landmarks, ~5.6 m
+      670: [[-3.0815e-06, -9.89e-07, 33.0191408145], [1.4769e-06, -2.9528e-06, -117.282151027]]   # landmarks, ~5.2 m
+    exclude_types: ["Hike/Bike Campsite"]   # site types to ignore
+    days_ahead: 60
+    min_nights: 1
+    max_nights: 2
+    weekends_only: true   # true = only stays including a Fri or Sat night
+
+  - name: San Clemente SB
+    provider: reservecalifornia
+    place_id: 707
+    tide_station: "TWC0419"   # NOAA tide predictions (San Clemente), for the dashboard
+    surf_buoy: "46285"     # NDBC/CDIP wave buoy (Capistrano Beach Nearshore, 8 km)
+    beach_facing: 235       # degrees the beach faces, for surf exposure and offshore wind
+    # Not included: 659 Tent Group Camp, 661 RV Campground.
+    facility_ids:
+      662: "Tent Campground East (sites 100-160)"
+      664: "Tent Campground West (sites 73-99)"
+    # Pixel (official map) -> [lat, lon] affine per facility, for satellite/street site pins.
+    # Fitted by tools/georef (landmarks or OSM road matching); typical error a few meters.
+    site_geo:
+      662: [[3.1989e-06, -1.6673e-06, 33.4017179787], [2.1236e-06, 3.4199e-06, -117.6026232994]]   # osm-roads, ~3.8 m
+      664: [[2.7858e-06, -4.281e-07, 33.4012668], [6.036e-07, 3.3474e-06, -117.6033583251]]   # osm-roads, ~4.48 m
+    days_ahead: 60
+    min_nights: 1
+    max_nights: 2
+    weekends_only: true
+
+  - name: Crystal Cove SP Beach Cottages
+    provider: reservecalifornia
+    place_id: 634
+    tide_station: "9410580"   # NOAA tide predictions (Newport Bay Entrance), for the dashboard
+    surf_buoy: "46285"     # NDBC/CDIP wave buoy (Capistrano Beach Nearshore, 21 km)
+    beach_facing: 215       # degrees the beach faces, for surf exposure and offshore wind
+    premium: false         # every cottage type is named "Premium ...", so no premium callout
+    show_numbers: true     # list cottage numbers (e.g. #40) instead of counts per type
+    tag_new: true          # 🆕 on stays with a cottage that was not open at the previous run
+    facility_ids:
+      757: "Beach Cottages"
+    # Optional: report only the cottage numbers you care about (3.5 = "3 1/2").
+    # include_sites: ["2", "3", "3.5", "4A"]
+    days_ahead: 183        # ~6 months: the full booking window (new dates release daily at 8am)
+    min_nights: 1
+    max_nights: 2
+    weekends_only: true
+
+  - name: Doheny SB
+    provider: reservecalifornia
+    place_id: 639          # not included: 581 Doheny Group
+    tide_station: "TWC0419"   # NOAA tide predictions (San Clemente), for the dashboard
+    surf_buoy: "46285"     # NDBC/CDIP wave buoy (Capistrano Beach Nearshore, 2 km)
+    beach_facing: 195       # degrees the beach faces, for surf exposure and offshore wind
+    facility_ids:
+      462: "North Loop (sites 1-59, 120, 122)"
+      464: "South Loop (sites 60-119, 121)"
+    # Pixel (official map) -> [lat, lon] affine per facility, for satellite/street site pins.
+    # Fitted by tools/georef (landmarks or OSM road matching); typical error a few meters.
+    site_geo:
+      462: [[2.2e-09, -2.0748e-06, 33.46311973], [2.3935e-06, -1.348e-07, -117.6822908751]]   # osm-roads, ~2.0 m
+      464: [[-4.543e-07, -1.6034e-06, 33.4625757385], [1.8718e-06, -6.982e-07, -117.6802179242]]   # osm-roads, ~1.22 m
+    days_ahead: 60
+    min_nights: 1
+    max_nights: 2
+    weekends_only: true
+
+  # Recreation.gov example (the id is the number in the campground URL):
+  # - name: Upper Pines
+  #   provider: recgov
+  #   campground_id: "232447"
+  #   days_ahead: 60
+  #   min_nights: 2
+  #   max_nights: 3
+  #   weekends_only: true

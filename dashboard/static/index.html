@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CampBot</title>
+  <script>
+    // Set the theme before first paint: saved choice, else the system setting.
+    (function () {
+      var saved = localStorage.getItem("campbot-theme");
+      var sys = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      document.documentElement.dataset.theme = saved || sys;
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">
+    {"imports": {"three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                 "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"}}
+  </script>
+</head>
+<body>
+  <div class="wrap">
+    <header class="topbar glass">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">▲</span>CampBot</div>
+      <nav class="tabs" id="tabs" aria-label="Campgrounds"></nav>
+      <div class="top-actions">
+        <span class="updated" id="updated"></span>
+        <button class="pill icon-pill" id="manage-open" aria-haspopup="dialog" aria-label="Add or remove campgrounds" title="Add or remove campgrounds">＋</button>
+        <button class="pill" id="refresh" title="Fetch live availability">
+          <span id="refresh-icon">↻</span><span>Refresh</span>
+        </button>
+        <button class="pill icon-pill" id="theme" aria-label="Toggle light or dark mode" title="Light / dark"></button>
+      </div>
+    </header>
+
+    <section class="hero">
+      <div>
+        <h1 id="hero-title">Loading…</h1>
+        <p id="hero-sub"></p>
+      </div>
+      <div class="controls" hidden>
+        <div class="field glass date-field">
+          <span class="field-label">Dates</span>
+          <button class="date-btn" id="date-btn" aria-haspopup="dialog" aria-expanded="false">—</button>
+        </div>
+        <div class="field glass">
+          <label for="nights">Nights</label>
+          <select id="nights"></select>
+        </div>
+        <button class="pill" id="next-weekend">Next weekend</button>
+        <button class="pill" id="next-open">Next open weekend</button>
+      </div>
+    </section>
+
+    <section class="card glass" id="overview" aria-label="All parks" hidden></section>
+
+    <div class="grid" hidden>
+      <div class="col">
+        <section class="card glass map-card">
+          <div class="card-head">
+            <div>
+              <div class="eyebrow">Site map</div>
+            </div>
+            <div class="seg glass" id="styles" role="group" aria-label="Map style">
+              <button data-style="official">Official</button>
+              <button data-style="aerial">Aerial</button>
+              <button data-style="satellite">Satellite</button>
+              <button data-style="street">Street</button>
+            </div>
+          </div>
+          <div class="map-stage" id="stage"></div>
+          <div class="sections" id="sections"></div>
+          <div class="legend">
+            <span><i class="site-dot open">12</i>Open all nights</span>
+            <span><i class="site-dot partial">12</i>Open some nights</span>
+            <span><i class="site-dot open prem">12<b class="star">★</b></i>Premium site</span>
+            <span><i class="site-dot open hook">12<b class="bolt"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M6.2 0 1.4 5.6h3L3.6 10l5-6.1H5.6z"/></svg></b></i>Hook-up (E/W/S)</span>
+            <span class="faint" id="booked-note">Booked sites are hidden</span>
+          </div>
+        </section>
+
+        <section class="card glass">
+          <div class="card-head">
+            <div>
+              <div class="eyebrow">Open for your dates</div>
+              <h2 id="open-title">—</h2>
+            </div>
+            <a class="pill primary" id="book" target="_blank" rel="noopener">Book on ReserveCalifornia ↗</a>
+          </div>
+          <div class="open-list" id="open-list"></div>
+        </section>
+      </div>
+
+      <aside class="col">
+        <section class="card glass" id="stats"></section>
+        <section class="card glass" id="weather"></section>
+        <section class="card glass" id="surf"></section>
+      </aside>
+    </div>
+  </div>
+
+  <div class="pop" id="pop" hidden></div>
+  <div class="datepop glass" id="datepop" role="dialog" aria-label="Choose dates" hidden></div>
+  <div class="modal-backdrop" id="book-modal" hidden>
+    <div class="modal glass" role="dialog" aria-modal="true" aria-labelledby="bm-title"></div>
+  </div>
+  <div class="modal-backdrop" id="manage" hidden>
+    <div class="modal glass mg" role="dialog" aria-modal="true" aria-labelledby="mg-title"></div>
+  </div>
+  <div class="toast glass" id="toast" hidden></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="weather.js"></script>
+  <script src="overview.js"></script>
+  <script src="manage.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
