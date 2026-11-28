@@ -95,7 +95,7 @@
       <label class="wl-check"><input type="checkbox" data-set="all_day" ${s.all_day ? "checked" : ""}> Around the clock</label>
       <label class="wl-check"><input type="checkbox" data-set="paused" ${s.paused ? "checked" : ""}> Pause these checks</label>
       <p class="wl-usage wide">About <b>${data.requests_per_day.toLocaleString()}</b> ReserveCalifornia requests a day for this list.</p>
-      <p class="faint mg-note wide">${running ? "Automatic checks are running." : "Automatic checks aren't running on this computer, so no alerts will be sent."} Alerts go to Slack when something newly opens. Checks only run while this computer is awake.</p>`;
+      <p class="faint mg-note wide">${running ? "Automatic checks are running." : "Automatic checks aren't running on this computer, so no alerts will be sent."} You get an alert when something newly opens (choose where under Alerts in the sidebar). Checks only run while this computer is awake.</p>`;
   }
 
   function fail(message) {

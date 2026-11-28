@@ -21,6 +21,7 @@ sys.path.insert(0, ROOT)
 import campgrounds  # noqa: E402
 import check  # noqa: E402
 import highlights  # noqa: E402
+import notify  # noqa: E402
 import snapshot  # noqa: E402
 import watches  # noqa: E402
 from providers import reservecalifornia  # noqa: E402
@@ -220,6 +221,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json(campgrounds_payload())
         if u.path == "/api/watches":
             return self._json(watches_payload())
+        if u.path == "/api/notify":
+            return self._json(notify.public())
         if u.path == "/api/home":
             return self._json(home_payload())
         if u.path == "/api/lookup":
@@ -388,6 +391,24 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json({"error": str(e)}, 400)
         return self._json(watches_payload())
 
+    def _notify(self, path):
+        """Save where alerts go, or send a test message there."""
+        try:
+            if path == "/api/notify":
+                return self._json(notify.public(notify.save(self._body())))
+            s = notify.settings()
+            if not notify.ready(s):
+                raise ValueError("Choose where alerts go and save first.")
+            failed = notify.send_all("*CampBot test* \nAlerts will arrive here when something you're watching opens.", s)
+            sent = [c for c in notify.active(s) if c not in failed]
+            if not sent:
+                return self._json({"error": "Couldn't send: " + "; ".join(failed.values()), "failed": failed}, 502)
+            return self._json({"sent": sent, "failed": failed, **notify.public(s)})
+        except ValueError as e:
+            return self._json({"error": str(e)}, 400)
+        except Exception as e:
+            return self._json({"error": f"Couldn't send: {e}"}, 502)
+
     def _set_window(self, choice):
         """Save how far ahead to search a park, then fetch it again."""
         cg = find_cg(load_config(), str(choice["window"]))
@@ -436,6 +457,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self._add()
         if u.path.startswith("/api/watches"):
             return self._watches(u.path, parse_qs(u.query))
+        if u.path in ("/api/notify", "/api/notify/test"):
+            return self._notify(u.path)
         if u.path in ("/api/aerial", "/api/align"):
             return self._aerial(u.path, parse_qs(u.query))
         if u.path != "/api/refresh":

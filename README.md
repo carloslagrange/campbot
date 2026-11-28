@@ -47,26 +47,34 @@ Per campground:
 Weekend stays are marked 🏕️ and listed first. If results look wrong, use
 `.venv/bin/python check.py --debug-rc <facility_id>`.
 
-## Slack digest (optional)
+## Alerts: iMessage, a Mac notification or Slack
 
-Create an [incoming webhook](https://api.slack.com/apps), then save it outside this folder:
+Good sites usually come from cancellations and get rebooked fast, so the watch list is most useful with alerts.
+Open **Alerts** in the sidebar and tick any of these (alerts go to every one you choose):
 
-```bash
-mkdir -p ~/.config/camp-bot
-```
+- **iMessage** (recommended on a Mac): enter your phone number or Apple ID email. Messages on this Mac sends the
+  alert, so it reaches your phone for free. Messages must be signed in to iMessage; the first alert asks you to let
+  CampBot control Messages (choose OK, or allow it later in System Settings → Privacy & Security → Automation).
+- **Mac notification:** pops up on this Mac only.
+- **Slack:** paste an incoming webhook (api.slack.com/apps → Create New App → Incoming Webhooks → Add New Webhook,
+  then pick a channel). Slack can also get the twice-daily summary of open stays at 8:01 and 17:01.
 
-Put `SLACK_WEBHOOK_URL=your-webhook-url` in `~/.config/camp-bot/env` and run `chmod 600` on that file. Keep it private.
+With none ticked, alerts are off; watches still show what's open in the dashboard.
 
-Try a check without posting:
+Press **Save and send a test** to check they arrive. Settings are saved in `data/notify.json`, readable only by your account.
+A `SLACK_WEBHOOK_URL=...` line in `~/.config/camp-bot/env` also works, for setups without the dashboard.
+
+To see what would be sent without sending it:
 
 ```bash
 ./run.sh --dry-run
 ```
 
-`./run.sh` runs a real check. Without a webhook it prints the results and saves them for the dashboard.
+```bash
+.venv/bin/python watch.py --dry-run
+```
 
-Watch list alerts (below) also go to this webhook. `.venv/bin/python watch.py --dry-run` prints what your watches
-would find without posting.
+Alerts are only sent while this computer is awake, and the watch list only checks on the schedule set in its dialog.
 
 ## Run automatically (macOS)
 
@@ -113,7 +121,7 @@ experimental; tides and surf are set up for beach parks.
 
 Each copy of CampBot is separate. Your parks, watch list, dates and history live in this folder's `data/` and your
 `config.yaml`, both ignored by git, so updating CampBot never overwrites them and nothing is shared with anyone else.
-Your Slack webhook stays in `~/.config/camp-bot/env`.
+Your alert settings (including any Slack webhook) stay in `data/notify.json` or `~/.config/camp-bot/env`.
 
 The dashboard has no sign-in, so it only listens on your own computer (127.0.0.1). It refuses to start on any other
 address unless you set `CAMP_ALLOW_REMOTE=1`; if you do, anyone who can reach it can change your parks and watch list.

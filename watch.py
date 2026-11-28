@@ -34,12 +34,13 @@ def main():
                     print(watches.message(item, parks[item["park"]], found) if found
                           else f"{item['park']}: nothing open", "\n")
             return
-        if not os.environ.get("SLACK_WEBHOOK_URL"):
-            # Watch alerts go to Slack. Without a webhook there is nothing to send; stay quiet on the timer.
+        import notify
+        if not notify.ready():
+            # Nowhere to send alerts (set it up under Alerts in the dashboard); stay quiet on the timer.
             if sys.stdout.isatty():
-                print("SLACK_WEBHOOK_URL is not set; watch alerts need Slack. Use --dry-run to see what's open.")
+                print("Alerts aren't set up. Choose iMessage, a notification or Slack under Alerts in the dashboard.")
             return
-        for text in watches.run(args.config, post=check.post_slack):
+        for text in watches.run(args.config, post=notify.send):
             print(text)
 
 

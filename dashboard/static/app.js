@@ -1135,6 +1135,8 @@
     });
     $("#refresh").addEventListener("click", refresh);
     $("#manage-open").addEventListener("click", () => Manage.open({ list: () => st.cgs, changed: campgroundsChanged }));
+    $("#alerts-open").addEventListener("click", (e) => { e.stopPropagation(); Alerts.open(); });
+    Alerts.badge();
     $("#theme").addEventListener("click", () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark", true));
     matchMedia("(prefers-color-scheme: dark)").addEventListener("change", (e) => {
       if (!localStorage.getItem("campbot-theme")) setTheme(e.matches ? "dark" : "light", false);

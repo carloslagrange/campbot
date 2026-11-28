@@ -1006,3 +1006,23 @@ body.ov-grabbing, body.ov-grabbing * { cursor: grabbing !important; user-select:
 .card[hidden] { display: none; }
 .side-empty { color: var(--text); border: 1px dashed var(--hairline); }
 .linkish { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; text-decoration: underline; cursor: pointer; }
+
+/* Alerts dialog */
+.side-state { font: 500 11px/1 var(--mono); color: var(--text-2); }
+.side-state.off { color: var(--text-3); }
+.al-intro { margin: 0 0 14px; font-size: 14px; line-height: 1.5; }
+.al-choices { display: grid; gap: 6px; }
+.al-choice { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--hairline); border-radius: 14px; cursor: pointer; }
+.al-choice:has(input:checked) { border-color: var(--accent); background: var(--surface-2); }
+.al-choice.disabled { opacity: .5; cursor: default; }
+.al-choice input { margin-top: 3px; }
+.al-choice > span { display: flex; flex-direction: column; gap: 2px; }
+.al-choice b { font-weight: 500; }
+.al-choice .faint { font-size: 12.5px; }
+.al-detail { margin-top: 14px; }
+.al-detail[hidden] { display: none; }
+.al-field { display: flex; flex-direction: column; gap: 6px; }
+.al-field input { height: 38px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--hairline); background: var(--surface-solid); color: var(--text); font: inherit; font-size: 14px; }
+.al-field input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.al-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.al-status { font-size: 13px; }

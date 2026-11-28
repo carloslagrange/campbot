@@ -77,10 +77,10 @@ def save_snapshot(entries: dict):
         print(f"WARNING snapshot not saved: {e}", file=sys.stderr)
 
 
-def post_slack(text: str):
-    url = os.environ["SLACK_WEBHOOK_URL"]
-    r = requests.post(url, json={"text": text}, timeout=30)
-    r.raise_for_status()
+def post_slack(text: str, url: str | None = None):
+    """Post to the Slack webhook set in the dashboard (Alerts), else SLACK_WEBHOOK_URL."""
+    import notify
+    notify.slack_post(url or notify.webhook(), text)  # its errors leave the webhook out
 
 
 def main():
@@ -154,12 +154,13 @@ def main():
             print(f"ERROR {name}: {e}", file=sys.stderr)
             messages.append(f"*{name}*\n:warning: check failed: {e}")
 
-    to_slack = not args.dry_run and bool(os.environ.get("SLACK_WEBHOOK_URL"))
-    if not args.dry_run and not to_slack:
-        print("SLACK_WEBHOOK_URL is not set: printing the results instead of posting them.", file=sys.stderr)
+    import notify
+    digest = "" if args.dry_run else notify.digest_webhook()  # the digest goes to Slack only, when it's wanted
+    if not args.dry_run and not digest:
+        print("No Slack webhook for the summary (see Alerts in the dashboard): printing the results instead.", file=sys.stderr)
     for m in messages:
-        if to_slack:
-            post_slack(m)
+        if digest:
+            post_slack(m, digest)
         else:
             print(m, "\n")
     if not args.dry_run:
