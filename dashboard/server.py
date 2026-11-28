@@ -537,6 +537,11 @@ class Server(ThreadingHTTPServer):
 def main():
     if not os.path.exists(CONFIG):
         sys.exit(f"{CONFIG} not found. Start with: cp config.example.yaml config.yaml")
+    # The dashboard has no sign-in: anyone who can reach it can change the parks, the watch list and the schedule.
+    # It only listens on this computer unless you deliberately allow otherwise.
+    if HOST not in ("127.0.0.1", "localhost", "::1") and os.environ.get("CAMP_ALLOW_REMOTE") != "1":
+        sys.exit(f"Refusing to listen on {HOST}: CampBot has no sign-in, so anyone who can reach it could change your "
+                 "parks and watch list. Use 127.0.0.1, or set CAMP_ALLOW_REMOTE=1 if you really mean it.")
     srv = Server((HOST, PORT), Handler)
     print(f"CampBot dashboard on http://{HOST}:{PORT}", flush=True)
     srv.serve_forever()

@@ -1,7 +1,7 @@
 # CampBot
 
 Watches for open campsites on ReserveCalifornia and Recreation.gov, shows them in a local dashboard, and can post a
-digest to Slack. No AI calls. Comes set up for four Southern California coastal parks.
+digest to Slack. No AI calls. It starts with no parks: you add the ones you want.
 
 CampBot is unofficial. It does not book anything, and ReserveCalifornia's interface may change or stop working.
 Please keep checks infrequent.
@@ -17,7 +17,7 @@ cp config.example.yaml config.yaml
 .venv/bin/python dashboard/server.py
 ```
 
-Open http://127.0.0.1:8765 and press **Refresh** to fetch availability. The dashboard only listens on your own
+Open http://127.0.0.1:8765, add a park with **＋ Add a park** (or the ＋ in the sidebar), and it fetches availability. The dashboard only listens on your own
 computer. (Pillow, in `requirements.txt`, is only needed to build 3D Aerial views for parks you add.)
 
 ## Choose your campgrounds
@@ -102,11 +102,22 @@ Logs are in `~/Library/Logs/campbot*.log`. On other systems, schedule `run.sh` w
 - **Watch list** (binoculars): watch certain dates, a date range, or chosen sites on any date. Slack gets an alert
   when something newly opens. Click a site on a map and choose **Add to watch list…**.
 
-**Aerial views:** included for the four sample parks, South Carlsbad SB and Clear Lake SP. For other parks, tick
+**Aerial views:** prebuilt models come with CampBot for San Elijo SB, San Clemente SB, Crystal Cove SP Beach Cottages,
+Doheny SB, South Carlsbad SB and Clear Lake SP; they appear if you add one of those parks. For other parks, tick
 **Build 3D Aerial view** when adding (or choose Aerial later); it takes a minute or two. Campsites are placed from GPS
 or OpenStreetMap where possible, otherwise estimated: press **Adjust** and click a few sites on the official map and
 the satellite photo. See `tools/scene/README.md` and `tools/georef/README.md` for the details. Inland parks are
 experimental; tides and surf are set up for beach parks.
+
+## Your data stays yours
+
+Each copy of CampBot is separate. Your parks, watch list, dates and history live in this folder's `data/` and your
+`config.yaml`, both ignored by git, so updating CampBot never overwrites them and nothing is shared with anyone else.
+Your Slack webhook stays in `~/.config/camp-bot/env`.
+
+The dashboard has no sign-in, so it only listens on your own computer (127.0.0.1). It refuses to start on any other
+address unless you set `CAMP_ALLOW_REMOTE=1`; if you do, anyone who can reach it can change your parks and watch list.
+To run CampBot for several people, give each person their own copy.
 
 ## License
 

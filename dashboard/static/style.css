@@ -1000,3 +1000,9 @@ body.ov-grabbing, body.ov-grabbing * { cursor: grabbing !important; user-select:
   .hr-days { grid-template-columns: minmax(0, 1fr); }
 }
 .hf-actions .ico { width: 15px; height: 15px; }
+
+.home-welcome p { max-width: 720px; margin: 0 0 16px; line-height: 1.55; }
+.home-welcome b { font-weight: 500; color: var(--text); }
+.card[hidden] { display: none; }
+.side-empty { color: var(--text); border: 1px dashed var(--hairline); }
+.linkish { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; text-decoration: underline; cursor: pointer; }

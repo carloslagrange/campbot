@@ -305,7 +305,8 @@
     const nav = $("#tabs");
     document.querySelectorAll("[data-home-link]").forEach((a) => (st.cg === HOME ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
     nav.innerHTML = `<button class="side-row${all ? " active" : ""}" data-cg="all" aria-pressed="${all}"><span class="side-ico" aria-hidden="true">▦</span><span class="side-name">Weekends</span></button>
-      <div class="side-label">Parks</div>${st.cgs.map(row).join("")}`;
+      <div class="side-label">Parks</div>${st.cgs.length ? st.cgs.map(row).join("")
+        : `<button class="side-row side-empty" data-add-park><span class="side-ico" aria-hidden="true">＋</span><span class="side-name">Add your first park</span></button>`}`;
     // A long list scrolls inside the sidebar: keep the selected park in view.
     const on = nav.querySelector(".active");
     if (on && (on.offsetTop < nav.scrollTop || on.offsetTop + on.offsetHeight > nav.scrollTop + nav.clientHeight)) {
@@ -1077,6 +1078,7 @@
       if (b && b.id !== "refresh" && b.id !== "theme" && document.body.classList.contains("nav-open")) menu(false);
     });
     $("#tabs").addEventListener("click", (e) => {
+      if (e.target.closest("[data-add-park]")) return $("#manage-open").click();
       const b = e.target.closest("[data-cg]");
       if (!b || b.dataset.cg === st.cg.id) return;
       if (b.dataset.cg === "all") return selectOverview();

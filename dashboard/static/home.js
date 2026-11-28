@@ -39,7 +39,13 @@
         <form class="sb" id="sb" role="search"></form>
         <div id="hs-results" aria-live="polite"></div>
       </section>
-      <section class="card glass" aria-labelledby="home-feed-title">
+      ${hooks.parks().length ? "" : `<section class="card glass home-welcome" aria-labelledby="home-welcome-title">
+        <div class="eyebrow">Getting started</div><h2 id="home-welcome-title">Add the parks you want to watch</h2>
+        <p class="muted">CampBot starts with no parks. Add the ReserveCalifornia campgrounds you care about; it keeps their
+          availability on this computer, ranks hard-to-get openings, and can alert you in Slack when something opens.
+          You can also type any park in <b>Where</b> above to check it once without adding it.</p>
+        <button type="button" class="pill primary" data-home="addpark">＋ Add a park</button></section>`}
+      <section class="card glass" aria-labelledby="home-feed-title"${hooks.parks().length ? "" : " hidden"}>
         <div class="card-head"><div><div class="eyebrow">Open now</div><h2 id="home-feed-title">Hard to get</h2></div>
           <span class="faint home-note" id="hf-note"></span></div>
         <div class="hf-grid" id="hf-grid"><p class="skeleton"><span class="spin"></span> Looking for the best openings…</p></div>
@@ -231,6 +237,8 @@
 
   // One row per park with openings; the rest in a line underneath.
   function results(r) {
+    if (!r.parks.length) return `<div class="sr card glass"><p class="faint sr-pad">You haven't added any parks yet. Type a park in
+      <b>Where</b> to check it now, or <button type="button" class="linkish" data-home="addpark">add a park</button> to keep watching it.</p></div>`;
     const open = r.parks.filter((p) => p.state === "ok" && p.count);
     const rest = r.parks.filter((p) => !(p.state === "ok" && p.count));
     const why = (p) => p.state === "outside" ? `${p.park} (searched through ${md(p.through)})` : p.park;
@@ -320,7 +328,7 @@
     if (d.sb === "dates") { e.stopPropagation(); closeMenu(); return hooks.editStay(b); }
     if (d.type !== undefined) { q.type = d.type; closeMenu(); return renderBar(); }
     if (d.home === "watchlist") return hooks.openWatchList();
-    if (d.home === "addpark") return hooks.addPark(Number(d.place));
+    if (d.home === "addpark") return hooks.addPark(d.place ? Number(d.place) : undefined);
     if (d.home === "park") return hooks.openPark(d.cg, d.date, Number(d.nights));
     if (d.home === "book") return hooks.openPark(d.cg, d.date, Number(d.nights), d.key);
     if (d.home === "watch") return hooks.watch({ cg: d.cg, checkin: d.date, nights: Number(d.nights), sites: [d.key] }).then(loadWatches);

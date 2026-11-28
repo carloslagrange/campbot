@@ -77,7 +77,7 @@
       <div class="card-head"><div><div class="eyebrow">Weekends at a glance</div><h2>${v.single ? "When can we go?" : "Where can we go?"}</h2></div>
         <div class="head-actions">${!v.single && parks.length > 1 ? `<button class="pill" data-ov="arrange" aria-pressed="${v.arranging}">${v.arranging ? "Done" : "Reorder"}</button>` : ""}
           <button class="pill" data-ov="filter" aria-pressed="${v.openOnly}">Only weekends with openings</button></div></div>
-      ${rows.length ? `<div class="ov-scroll"><table class="ov${v.single ? " single" : ""}" style="--cols:${parks.length}">
+      ${!parks.length ? `<p class="faint">No parks yet. Add one with ＋ in the sidebar.</p>` : rows.length ? `<div class="ov-scroll"><table class="ov${v.single ? " single" : ""}" style="--cols:${parks.length}">
         <thead><tr><th scope="col"><span class="eyebrow">Weekend</span></th>${parks.map((p, i) => heading(v, p, i)).join("")}</tr></thead>
         <tbody>${rows.map((fri) => `<tr><th scope="row"><span>${md(parse(fri))} – ${md(addDays(parse(fri), 1))}</span></th>${parks.map((p) => cell(p, fri)).join("")}</tr>`).join("")}</tbody>
       </table></div>` : `<p class="faint">No ${v.openOnly ? "weekends with openings" : "upcoming weekends"} ${later ? "in the next 2 months." : "in the data. Press Refresh to fetch live availability."}</p>`}
