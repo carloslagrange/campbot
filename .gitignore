@@ -6,3 +6,4 @@ __pycache__/
 config.yaml
 state.json
 data/
+.pytest_cache/

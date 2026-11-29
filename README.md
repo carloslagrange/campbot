@@ -239,6 +239,18 @@ Put that line in `~/.config/camp-bot/env` (the Linux installer's dashboard servi
 nothing reaches it except through that proxy, and changes are still only accepted from the dashboard's own page.
 CampBot has no sign-in of its own, so never point a public address at it without one in front.
 
+## Tests
+
+The tests run offline (no ReserveCalifornia or Recreation.gov requests) and use a temporary data folder, so they never
+touch your parks, watch list or alert settings:
+
+```bash
+.venv/bin/pip install pytest
+.venv/bin/python -m pytest
+```
+
+GitHub runs them on every push and pull request (`.github/workflows/tests.yml`).
+
 ## License
 
 Code: MIT, see `LICENSE`. Data and services have their own terms, see `NOTICE.md`.
