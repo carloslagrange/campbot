@@ -1,4 +1,4 @@
-/* Alerts: where watch list alerts go (any of iMessage, a Mac notification and Slack), with a test button. */
+/* Alerts: where watch list alerts go (any of iMessage, a Mac notification, Slack and email), with a test button. */
 (function () {
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   let root, box, opener, cur = null, busy = false;
@@ -12,7 +12,7 @@
   }
   const post = (url, body) => api(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
 
-  const LABEL = { imessage: "iMessage", macos: "Notification", slack: "Slack" };
+  const LABEL = { imessage: "iMessage", macos: "Notification", slack: "Slack", email: "Email" };
   const names = (list) => list.map((c) => LABEL[c]).join(" + ");
   // The sidebar row shows where alerts go.
   async function badge() {
@@ -36,6 +36,7 @@
           ${choice("imessage", "iMessage", "A text to your phone, sent by Messages on this Mac. Free.", !s.mac)}
           ${choice("macos", "Mac notification", "Pops up on this Mac only.", !s.mac)}
           ${choice("slack", "Slack", "Posts to a Slack channel through a webhook.")}
+          ${choice("email", "Email", "Sends an email through Gmail (or another provider). Works on any computer.")}
         </div>
         <div class="al-detail" data-for="imessage" ${on("imessage") ? "" : "hidden"}>
           <label class="al-field"><span class="eyebrow">Send to</span>
@@ -49,6 +50,16 @@
           <p class="faint mg-note">Create one at api.slack.com/apps → Create New App → Incoming Webhooks → Add New Webhook,
             then pick a channel. Keep it private: anyone with it can post there.</p>
           <label class="mg-check"><input type="checkbox" name="digest" ${s.digest ? "checked" : ""}> Also post the twice-daily summary of open stays (8 AM and 5 PM)</label>
+        </div>
+        <div class="al-detail" data-for="email" ${on("email") ? "" : "hidden"}>
+          <label class="al-field"><span class="eyebrow">Send alerts to</span>
+            <input name="email_to" type="email" autocomplete="off" placeholder="you@example.com" value="${esc(s.email_to)}"></label>
+          <label class="al-field"><span class="eyebrow">Send from (Gmail address)</span>
+            <input name="email_from" type="email" autocomplete="off" placeholder="you@gmail.com" value="${esc(s.email_from)}"></label>
+          <label class="al-field"><span class="eyebrow">App password</span>
+            <input name="email_password" type="password" autocomplete="new-password" placeholder="${s.email_saved ? "Saved. Paste a new one to replace it" : "16-character app password"}"></label>
+          <p class="faint mg-note">Make an app password at myaccount.google.com → Security → App passwords (2-Step
+            Verification must be on). It's stored only on this computer and never shown again. Sending to yourself works.</p>
         </div>
         <div class="al-actions">
           <button type="submit" class="pill primary">Save</button>
@@ -69,6 +80,11 @@
     if (chosen.includes("slack")) {
       if (form.slack_webhook.value.trim()) body.slack_webhook = form.slack_webhook.value;
       body.digest = form.digest.checked;
+    }
+    if (chosen.includes("email")) {
+      body.email_to = form.email_to.value;
+      body.email_from = form.email_from.value;
+      if (form.email_password.value.trim()) body.email_password = form.email_password.value;
     }
     return body;
   }

@@ -48,7 +48,7 @@ Per campground:
 Weekend stays are marked 🏕️ and listed first. If results look wrong, use
 `.venv/bin/python check.py --debug-rc <facility_id>`.
 
-## Alerts: iMessage, a Mac notification or Slack
+## Alerts: iMessage, a Mac notification, Slack or email
 
 Good sites usually come from cancellations and get rebooked fast, often within the hour, so the watch list is most
 useful with alerts. Open **Alerts** in the sidebar, tick any of the options below, and press **Save and send a test**.
@@ -60,6 +60,7 @@ dashboard.
 | **iMessage** | Yes | Your phone number or Apple ID email | Free |
 | **Mac notification** | No, this Mac only | None | Free |
 | **Slack** | Yes, in the Slack app | An incoming webhook | Free |
+| **Email** | Yes, in your mail app | A Gmail address and app password | Free |
 
 An alert names the park, the dates and the sites that opened, with a link to book on ReserveCalifornia, for example:
 
@@ -103,6 +104,20 @@ twice-daily summary" to turn it off. The summary is only sent to Slack.
 Keep the webhook private: anyone who has it can post to that channel. CampBot stores it in `data/notify.json`,
 readable only by your account, never shows it in the dashboard again, and leaves it out of error messages. A
 `SLACK_WEBHOOK_URL=...` line in `~/.config/camp-bot/env` also works, for setups without the dashboard.
+
+### Email
+
+Works on any computer, including Linux, so it's the option to use when CampBot runs somewhere other than a Mac.
+
+1. In your Google Account, turn on 2-Step Verification, then open **Security → App passwords** and create one for
+   CampBot. Google shows a 16-character password once.
+2. In **Alerts**, tick **Email**, enter the address to send alerts to and the Gmail address that sends them (they can be
+   the same), and paste the app password.
+3. Press **Save and send a test**.
+
+The app password is stored in `data/notify.json`, readable only by your account, and never shown in the dashboard
+again. To use a provider other than Gmail, set `CAMPBOT_SMTP_HOST` and `CAMPBOT_SMTP_PORT` (465 uses SSL; other ports
+use STARTTLS). Turn on mail notifications on your phone so alerts get your attention quickly.
 
 ### Good to know
 

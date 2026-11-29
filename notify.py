@@ -1,20 +1,28 @@
-"""Where alerts go: any of iMessage (sent by Messages on this Mac), a macOS notification and Slack. Set in the dashboard.
+"""Where alerts go: any of iMessage (sent by Messages on this Mac), a macOS notification, Slack and email. Set in the
+dashboard.
 
 Settings live in data/notify.json (only readable by you). Without that file, a SLACK_WEBHOOK_URL in the environment
 keeps working as before: watch alerts and the twice-daily digest go to Slack.
+
+Email is sent over SMTP with an app password (Gmail by default: smtp.gmail.com, port 465). Set CAMPBOT_SMTP_HOST and
+CAMPBOT_SMTP_PORT to use another provider; port 465 uses SSL, any other port uses STARTTLS.
 """
 import json
 import os
 import re
+import smtplib
+import ssl
 import subprocess
 import sys
+from email.message import EmailMessage
 
 import requests
 
 import snapshot
 
 FILE = os.path.join(snapshot.DATA_DIR, "notify.json")
-CHANNELS = ("imessage", "macos", "slack")
+CHANNELS = ("imessage", "macos", "slack", "email")
+EMAIL_RE = r"[^@\s]+@[^@\s]+\.[^@\s]+"
 IS_MAC = sys.platform == "darwin"
 
 
@@ -41,13 +49,15 @@ def settings() -> dict:
     except (OSError, ValueError):
         saved = None
     if saved is None:  # never set up in the dashboard: keep the environment's Slack webhook working
-        return {"channels": ["slack"] if _env_webhook() else [], "imessage_to": "", "slack_webhook": "", "digest": True}
+        return {"channels": ["slack"] if _env_webhook() else [], "imessage_to": "", "slack_webhook": "", "digest": True,
+                "email_to": "", "email_from": "", "email_password": ""}
     chosen = saved.get("channels")
     if chosen is None:  # saved by the one-choice version
         chosen = [saved["channel"]] if saved.get("channel") in CHANNELS else []
     return {"channels": [c for c in CHANNELS if c in chosen],
             "imessage_to": saved.get("imessage_to", ""), "slack_webhook": saved.get("slack_webhook", ""),
-            "digest": bool(saved.get("digest", True))}
+            "digest": bool(saved.get("digest", True)), "email_to": saved.get("email_to", ""),
+            "email_from": saved.get("email_from", ""), "email_password": saved.get("email_password", "")}
 
 
 def webhook(s: dict | None = None) -> str:
@@ -55,15 +65,17 @@ def webhook(s: dict | None = None) -> str:
 
 
 def public(s: dict | None = None) -> dict:
-    """Settings for the dashboard; the webhook itself is never sent back."""
+    """Settings for the dashboard; the webhook and the email password are never sent back."""
     s = s or settings()
     return {"channels": s["channels"], "imessage_to": s["imessage_to"], "digest": s["digest"], "mac": IS_MAC,
             "slack_saved": bool(s.get("slack_webhook")), "slack_from_env": bool(_env_webhook()),
+            "email_to": s["email_to"], "email_from": s["email_from"], "email_saved": bool(s.get("email_password")),
             "active": active(s), "ready": ready(s)}
 
 
 def _usable(channel: str, s: dict) -> bool:
-    return {"imessage": IS_MAC and bool(s["imessage_to"]), "macos": IS_MAC, "slack": bool(webhook(s))}[channel]
+    return {"imessage": IS_MAC and bool(s["imessage_to"]), "macos": IS_MAC, "slack": bool(webhook(s)),
+            "email": bool(s["email_to"] and s["email_from"] and s["email_password"])}[channel]
 
 
 def active(s: dict | None = None) -> list:
@@ -98,12 +110,25 @@ def save(new: dict) -> dict:
         s["slack_webhook"] = url
     if "digest" in new:
         s["digest"] = bool(new["digest"])
+    for key, what in (("email_to", "the address to send alerts to"), ("email_from", "the address that sends them")):
+        if key in new:
+            addr = str(new[key]).strip()
+            if addr and not re.fullmatch(EMAIL_RE, addr):
+                raise ValueError(f"Enter a valid email for {what}.")
+            s[key] = addr
+    if "email_password" in new:
+        s["email_password"] = re.sub(r"\s", "", str(new["email_password"]))  # app passwords are shown with spaces
     if "imessage" in s["channels"] and not s["imessage_to"]:
         raise ValueError("Enter the phone number or Apple ID to send to.")
     if "slack" in s["channels"] and not webhook(s):
         raise ValueError("Paste a Slack webhook first.")
+    if "email" in s["channels"]:
+        if not s["email_to"] or not s["email_from"]:
+            raise ValueError("Enter the email to send alerts to and the email that sends them.")
+        if not s["email_password"]:
+            raise ValueError("Paste an app password for the sending email first.")
     os.makedirs(snapshot.DATA_DIR, exist_ok=True)
-    fd = os.open(FILE + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)  # it may hold the webhook
+    fd = os.open(FILE + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)  # it may hold the webhook or password
     with os.fdopen(fd, "w") as f:
         json.dump(s, f, indent=1)
     os.replace(FILE + ".tmp", FILE)
@@ -150,6 +175,8 @@ def send_to(channel: str, text: str, s: dict):
         _osascript(_NOTE, lines[0][:120] if lines else "CampBot", " · ".join(lines[1:])[:240] or "Something opened")
     elif channel == "slack":
         slack_post(webhook(s), text)
+    elif channel == "email":
+        email_send(text, s)
 
 
 def slack_post(url: str, text: str):
@@ -160,6 +187,34 @@ def slack_post(url: str, text: str):
         raise RuntimeError(f"Slack didn't answer ({type(e).__name__})") from None
     if r.status_code >= 300:
         raise RuntimeError(f"Slack refused the message ({r.status_code} {r.text[:60].strip()})")
+
+
+def email_send(text: str, s: dict):
+    """Email the alert. Errors never include the password."""
+    body = plain(text)
+    first = body.splitlines()[0].strip() if body.strip() else "CampBot"
+    msg = EmailMessage()
+    msg["Subject"] = first.lstrip("🔔 ").strip()[:120] or "CampBot alert"
+    msg["From"] = f"CampBot <{s['email_from']}>"
+    msg["To"] = s["email_to"]
+    msg.set_content(body)
+    host = os.environ.get("CAMPBOT_SMTP_HOST", "smtp.gmail.com")
+    port = int(os.environ.get("CAMPBOT_SMTP_PORT", "465"))
+    ctx = ssl.create_default_context()
+    try:
+        if port == 465:
+            server = smtplib.SMTP_SSL(host, port, timeout=30, context=ctx)
+        else:
+            server = smtplib.SMTP(host, port, timeout=30)
+            server.starttls(context=ctx)
+        with server:
+            server.login(s["email_from"], s["email_password"])
+            server.send_message(msg)
+    except smtplib.SMTPAuthenticationError:
+        raise RuntimeError("The email server refused the login. For Gmail, use an app password "
+                           "(Google Account → Security → App passwords), not your normal password.") from None
+    except (smtplib.SMTPException, OSError) as e:
+        raise RuntimeError(f"Email didn't send ({type(e).__name__})") from None
 
 
 def send_all(text: str, s: dict | None = None) -> dict:
