@@ -121,7 +121,7 @@ use STARTTLS). Turn on mail notifications on your phone so alerts get your atten
 
 ### Good to know
 
-- Alerts are only sent while this computer is awake. The watch list checks on the schedule set in its dialog
+- Alerts are only sent while the computer running CampBot is on and awake (an always-on Linux box works well). The watch list checks on the schedule set in its dialog
   (every 15 minutes for dated watches by default), and only if the scheduled jobs are installed (see below).
 - If an alert reaches at least one of your options, it isn't repeated; if it reaches none, it is tried again at the
   next check.
@@ -145,7 +145,28 @@ python3 tools/macos/install.py
 ```
 
 Remove it with `python3 tools/macos/install.py --uninstall`. Run the install again if you move the folder.
-Logs are in `~/Library/Logs/campbot*.log`. On other systems, schedule `run.sh` with cron or similar.
+Logs are in `~/Library/Logs/campbot*.log`. On Linux, see below; elsewhere, schedule `run.sh` and
+`watch.sh` with cron or similar.
+
+## Run automatically (Linux)
+
+On a Linux computer with systemd (Ubuntu, Debian, Fedora, Raspberry Pi OS and most others), after the quick start this
+keeps the dashboard running (and restarts it if it stops), checks at 8:01 and 17:01, and checks the watch list every
+5 minutes:
+
+```bash
+python3 tools/linux/install.py
+```
+
+Remove it with `python3 tools/linux/install.py --uninstall`. Run the install again if you move the folder. Logs:
+`journalctl --user -u 'campbot*'`. The check times follow the computer's time zone (see `timedatectl`).
+
+To keep CampBot running after you log out, and start it when the computer boots, it needs "lingering" on for your
+account. The installer turns it on if it can; if it prints a note, run `sudo loginctl enable-linger $USER` once.
+
+iMessage and Mac notifications need a Mac, so on Linux use Slack for alerts. The dashboard still only listens on that
+computer (127.0.0.1); from another computer on your network, reach it with an SSH tunnel, for example
+`ssh -L 8765:127.0.0.1:8765 you@that-computer`, then open http://127.0.0.1:8765.
 
 ## Dashboard
 
