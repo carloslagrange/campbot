@@ -32,6 +32,10 @@ CONFIG = os.environ.get("CAMP_CONFIG", os.path.join(ROOT, "config.yaml"))
 MAP_CACHE = os.path.join(snapshot.DATA_DIR, "maps")
 HOST = os.environ.get("CAMP_DASH_HOST", "127.0.0.1")
 PORT = int(os.environ.get("CAMP_DASH_PORT") or os.environ.get("PORT") or "8765")
+LOCAL_NAMES = ("127.0.0.1", "localhost", "::1")
+# Extra names the dashboard answers to while still listening only on this computer: for a reverse proxy or tunnel
+# (e.g. Cloudflare Tunnel) that forwards camp.example.com here. Only use one that requires a sign-in first.
+ALLOWED_HOSTS = {h.strip().lower().rstrip(".") for h in os.environ.get("CAMP_ALLOWED_HOSTS", "").split(",") if h.strip()}
 REFRESH_COOLDOWN = int(os.environ.get("CAMP_REFRESH_COOLDOWN", "300"))  # seconds per campground
 
 _refresh_lock = threading.Lock()
@@ -317,10 +321,10 @@ class Handler(SimpleHTTPRequestHandler):
 
     def _local_host(self) -> bool:
         """Refuse requests addressed to some other name (a web page rebinding its domain to this computer)."""
-        if HOST not in ("127.0.0.1", "localhost", "::1"):
+        if HOST not in LOCAL_NAMES:
             return True
         name = urlparse("//" + (self.headers.get("Host") or "")).hostname
-        return name in ("127.0.0.1", "localhost", "::1")
+        return name in LOCAL_NAMES or (name or "").rstrip(".") in ALLOWED_HOSTS
 
     def _trusted_change(self) -> bool:
         """Changes must come from the dashboard's own page, not from another website open in the browser."""
@@ -567,6 +571,9 @@ def main():
                  "parks and watch list. Use 127.0.0.1, or set CAMP_ALLOW_REMOTE=1 if you really mean it.")
     srv = Server((HOST, PORT), Handler)
     print(f"CampBot dashboard on http://{HOST}:{PORT}", flush=True)
+    if ALLOWED_HOSTS:
+        print("Also answering to " + ", ".join(sorted(ALLOWED_HOSTS)) + " (CAMP_ALLOWED_HOSTS): make sure whatever "
+              "forwards those here asks for a sign-in.", flush=True)
     srv.serve_forever()
 
 

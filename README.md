@@ -164,7 +164,7 @@ Remove it with `python3 tools/linux/install.py --uninstall`. Run the install aga
 To keep CampBot running after you log out, and start it when the computer boots, it needs "lingering" on for your
 account. The installer turns it on if it can; if it prints a note, run `sudo loginctl enable-linger $USER` once.
 
-iMessage and Mac notifications need a Mac, so on Linux use Slack for alerts. The dashboard still only listens on that
+iMessage and Mac notifications need a Mac, so on Linux use email or Slack for alerts. The dashboard still only listens on that
 computer (127.0.0.1); from another computer on your network, reach it with an SSH tunnel, for example
 `ssh -L 8765:127.0.0.1:8765 you@that-computer`, then open http://127.0.0.1:8765.
 
@@ -206,6 +206,21 @@ Your alert settings (including any Slack webhook) stay in `data/notify.json` or 
 The dashboard has no sign-in, so it only listens on your own computer (127.0.0.1). It refuses to start on any other
 address unless you set `CAMP_ALLOW_REMOTE=1`; if you do, anyone who can reach it can change your parks and watch list.
 To run CampBot for several people, give each person their own copy.
+
+### Reaching it from the web, behind a sign-in
+
+To use the dashboard from anywhere, put a reverse proxy or tunnel that requires a sign-in in front of it (for example
+Cloudflare Tunnel with Cloudflare Access), forward your address to `http://127.0.0.1:8765`, and tell CampBot the name it
+will be reached by:
+
+```bash
+CAMP_ALLOWED_HOSTS=camp.example.com
+```
+
+Put that line in `~/.config/camp-bot/env` (the Linux installer's dashboard service reads it) or set it when starting
+`dashboard/server.py`. Several names can be separated by commas. CampBot keeps listening only on 127.0.0.1, so
+nothing reaches it except through that proxy, and changes are still only accepted from the dashboard's own page.
+CampBot has no sign-in of its own, so never point a public address at it without one in front.
 
 ## License
 
