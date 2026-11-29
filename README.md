@@ -171,6 +171,18 @@ The dashboard has no sign-in, so it only listens on your own computer (127.0.0.1
 address unless you set `CAMP_ALLOW_REMOTE=1`; if you do, anyone who can reach it can change your parks and watch list.
 To run CampBot for several people, give each person their own copy.
 
+## Tests
+
+The tests run offline (no ReserveCalifornia or Recreation.gov requests) and use a temporary data folder, so they never
+touch your parks, watch list or alert settings:
+
+```bash
+.venv/bin/pip install pytest
+.venv/bin/python -m pytest
+```
+
+GitHub runs them on every push and pull request (`.github/workflows/tests.yml`).
+
 ## License
 
 Code: MIT, see `LICENSE`. Data and services have their own terms, see `NOTICE.md`.
