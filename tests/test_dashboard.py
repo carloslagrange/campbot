@@ -51,3 +51,17 @@ def test_changes_only_from_its_own_page(dash):
     assert ok[0] == 200
     bad = call(dash, "POST", "/api/notify", origin="https://evil.example", body={"digest": True})
     assert bad[0] == 403
+
+
+def test_allowed_hosts_for_a_signed_in_proxy(dash, monkeypatch):
+    """CAMP_ALLOWED_HOSTS lets a tunnel's name through; other names stay blocked."""
+    assert call(dash, "GET", "/api/notify", host="camp.example.com")[0] == 403
+    monkeypatch.setattr(server, "ALLOWED_HOSTS", {"camp.example.com"})
+    assert call(dash, "GET", "/api/notify", host="camp.example.com")[0] == 200
+    assert call(dash, "GET", "/api/notify", host="evil.example")[0] == 403
+    ok = call(dash, "POST", "/api/notify", host="camp.example.com", origin="https://camp.example.com",
+              body={"digest": False})
+    assert ok[0] == 200
+    bad = call(dash, "POST", "/api/notify", host="camp.example.com", origin="https://evil.example",
+               body={"digest": False})
+    assert bad[0] == 403
