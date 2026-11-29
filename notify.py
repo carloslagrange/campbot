@@ -1,11 +1,14 @@
-"""Where alerts go: any of iMessage (sent by Messages on this Mac), a macOS notification, Slack and email. Set in the
-dashboard.
+"""Where alerts go: any of iMessage (sent by Messages on this Mac), a macOS notification, Slack, email and a webhook.
+Set in the dashboard.
 
 Settings live in data/notify.json (only readable by you). Without that file, a SLACK_WEBHOOK_URL in the environment
 keeps working as before: watch alerts and the twice-daily digest go to Slack.
 
 Email is sent over SMTP with an app password (Gmail by default: smtp.gmail.com, port 465). Set CAMPBOT_SMTP_HOST and
 CAMPBOT_SMTP_PORT to use another provider; port 465 uses SSL, any other port uses STARTTLS.
+
+A webhook posts each alert to a URL: as JSON (Home Assistant, n8n, Zapier, Make, IFTTT and the like), in ntfy's format
+(push notifications to the ntfy app) or in Discord's.
 """
 import json
 import os
@@ -21,7 +24,8 @@ import requests
 import snapshot
 
 FILE = os.path.join(snapshot.DATA_DIR, "notify.json")
-CHANNELS = ("imessage", "macos", "slack", "email")
+CHANNELS = ("imessage", "macos", "slack", "email", "webhook")
+WEBHOOK_FORMATS = ("json", "ntfy", "discord")
 EMAIL_RE = r"[^@\s]+@[^@\s]+\.[^@\s]+"
 IS_MAC = sys.platform == "darwin"
 
@@ -50,14 +54,16 @@ def settings() -> dict:
         saved = None
     if saved is None:  # never set up in the dashboard: keep the environment's Slack webhook working
         return {"channels": ["slack"] if _env_webhook() else [], "imessage_to": "", "slack_webhook": "", "digest": True,
-                "email_to": "", "email_from": "", "email_password": ""}
+                "email_to": "", "email_from": "", "email_password": "", "webhook_url": "", "webhook_format": "json"}
     chosen = saved.get("channels")
     if chosen is None:  # saved by the one-choice version
         chosen = [saved["channel"]] if saved.get("channel") in CHANNELS else []
     return {"channels": [c for c in CHANNELS if c in chosen],
             "imessage_to": saved.get("imessage_to", ""), "slack_webhook": saved.get("slack_webhook", ""),
             "digest": bool(saved.get("digest", True)), "email_to": saved.get("email_to", ""),
-            "email_from": saved.get("email_from", ""), "email_password": saved.get("email_password", "")}
+            "email_from": saved.get("email_from", ""), "email_password": saved.get("email_password", ""),
+            "webhook_url": saved.get("webhook_url", ""),
+            "webhook_format": saved.get("webhook_format") if saved.get("webhook_format") in WEBHOOK_FORMATS else "json"}
 
 
 def webhook(s: dict | None = None) -> str:
@@ -65,17 +71,19 @@ def webhook(s: dict | None = None) -> str:
 
 
 def public(s: dict | None = None) -> dict:
-    """Settings for the dashboard; the webhook and the email password are never sent back."""
+    """Settings for the dashboard; the webhooks and the email password are never sent back."""
     s = s or settings()
     return {"channels": s["channels"], "imessage_to": s["imessage_to"], "digest": s["digest"], "mac": IS_MAC,
             "slack_saved": bool(s.get("slack_webhook")), "slack_from_env": bool(_env_webhook()),
             "email_to": s["email_to"], "email_from": s["email_from"], "email_saved": bool(s.get("email_password")),
+            "webhook_saved": bool(s.get("webhook_url")), "webhook_format": s["webhook_format"],
             "active": active(s), "ready": ready(s)}
 
 
 def _usable(channel: str, s: dict) -> bool:
     return {"imessage": IS_MAC and bool(s["imessage_to"]), "macos": IS_MAC, "slack": bool(webhook(s)),
-            "email": bool(s["email_to"] and s["email_from"] and s["email_password"])}[channel]
+            "email": bool(s["email_to"] and s["email_from"] and s["email_password"]),
+            "webhook": bool(s["webhook_url"])}[channel]
 
 
 def active(s: dict | None = None) -> list:
@@ -116,6 +124,15 @@ def save(new: dict) -> dict:
             if addr and not re.fullmatch(EMAIL_RE, addr):
                 raise ValueError(f"Enter a valid email for {what}.")
             s[key] = addr
+    if "webhook_url" in new:
+        url = str(new["webhook_url"]).strip()
+        if url and not re.fullmatch(r"https?://[^\s/]+\S*", url):
+            raise ValueError("A webhook URL starts with https:// (or http:// on your own network).")
+        s["webhook_url"] = url
+    if "webhook_format" in new:
+        if new["webhook_format"] not in WEBHOOK_FORMATS:
+            raise ValueError("Choose what the webhook expects.")
+        s["webhook_format"] = new["webhook_format"]
     if "email_password" in new:
         s["email_password"] = re.sub(r"\s", "", str(new["email_password"]))  # app passwords are shown with spaces
     if "imessage" in s["channels"] and not s["imessage_to"]:
@@ -127,8 +144,10 @@ def save(new: dict) -> dict:
             raise ValueError("Enter the email to send alerts to and the email that sends them.")
         if not s["email_password"]:
             raise ValueError("Paste an app password for the sending email first.")
+    if "webhook" in s["channels"] and not s["webhook_url"]:
+        raise ValueError("Paste the webhook URL first.")
     os.makedirs(snapshot.DATA_DIR, exist_ok=True)
-    fd = os.open(FILE + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)  # it may hold the webhook or password
+    fd = os.open(FILE + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)  # it may hold webhooks or a password
     with os.fdopen(fd, "w") as f:
         json.dump(s, f, indent=1)
     os.replace(FILE + ".tmp", FILE)
@@ -177,6 +196,8 @@ def send_to(channel: str, text: str, s: dict):
         slack_post(webhook(s), text)
     elif channel == "email":
         email_send(text, s)
+    elif channel == "webhook":
+        webhook_post(text, s)
 
 
 def slack_post(url: str, text: str):
@@ -215,6 +236,36 @@ def email_send(text: str, s: dict):
                            "(Google Account → Security → App passwords), not your normal password.") from None
     except (smtplib.SMTPException, OSError) as e:
         raise RuntimeError(f"Email didn't send ({type(e).__name__})") from None
+
+
+def alert_parts(text: str) -> dict:
+    """An alert as title, message (the rest), the full plain text, and its first link."""
+    body = plain(text).strip()
+    lines = body.splitlines()
+    title = (lines[0].replace("🔔", "").strip() if lines else "") or "CampBot"
+    link = re.search(r"<(https?://[^|>]+)", text) or re.search(r"https?://\S+", body)
+    return {"title": title, "message": "\n".join(lines[1:]).strip() or title, "text": body,
+            "url": (link.group(1) if link.lastindex else link.group(0)) if link else ""}
+
+
+def webhook_post(text: str, s: dict):
+    """POST the alert to the webhook URL in the chosen format. Errors never include the URL: it can be a secret."""
+    parts, fmt = alert_parts(text), s["webhook_format"]
+    if fmt == "ntfy":  # https://docs.ntfy.sh/publish/ : the body is the message, the rest goes in headers
+        headers = {"Title": parts["title"].encode("utf-8"), "Tags": "camping", "Priority": "high"}
+        if parts["url"]:
+            headers["Click"] = parts["url"]
+        kwargs = {"data": parts["message"].encode("utf-8"), "headers": headers}
+    elif fmt == "discord":
+        kwargs = {"json": {"content": parts["text"][:2000], "username": "CampBot"}}
+    else:
+        kwargs = {"json": {"source": "campbot", **parts}}
+    try:
+        r = requests.post(s["webhook_url"], timeout=30, **kwargs)
+    except requests.RequestException as e:
+        raise RuntimeError(f"The webhook didn't answer ({type(e).__name__})") from None
+    if r.status_code >= 300:
+        raise RuntimeError(f"The webhook refused the message ({r.status_code})")
 
 
 def send_all(text: str, s: dict | None = None) -> dict:

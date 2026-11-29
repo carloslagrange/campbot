@@ -1022,7 +1022,7 @@ body.ov-grabbing, body.ov-grabbing * { cursor: grabbing !important; user-select:
 .al-detail { margin-top: 14px; }
 .al-detail[hidden] { display: none; }
 .al-field { display: flex; flex-direction: column; gap: 6px; }
-.al-field input { height: 38px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--hairline); background: var(--surface-solid); color: var(--text); font: inherit; font-size: 14px; }
-.al-field input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.al-field input, .al-field select { height: 38px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--hairline); background: var(--surface-solid); color: var(--text); font: inherit; font-size: 14px; }
+.al-field input:focus, .al-field select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .al-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 .al-status { font-size: 13px; }

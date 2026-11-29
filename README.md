@@ -48,7 +48,7 @@ Per campground:
 Weekend stays are marked 🏕️ and listed first. If results look wrong, use
 `.venv/bin/python check.py --debug-rc <facility_id>`.
 
-## Alerts: iMessage, a Mac notification, Slack or email
+## Alerts: iMessage, a Mac notification, Slack, email or a webhook
 
 Good sites usually come from cancellations and get rebooked fast, often within the hour, so the watch list is most
 useful with alerts. Open **Alerts** in the sidebar, tick any of the options below, and press **Save and send a test**.
@@ -61,6 +61,7 @@ dashboard.
 | **Mac notification** | No, this Mac only | None | Free |
 | **Slack** | Yes, in the Slack app | An incoming webhook | Free |
 | **Email** | Yes, in your mail app | A Gmail address and app password | Free |
+| **Webhook** | Depends where it goes (ntfy, Home Assistant and Discord do) | A URL | Free |
 
 An alert names the park, the dates and the sites that opened, with a link to book on ReserveCalifornia, for example:
 
@@ -118,6 +119,22 @@ Works on any computer, including Linux, so it's the option to use when CampBot r
 The app password is stored in `data/notify.json`, readable only by your account, and never shown in the dashboard
 again. To use a provider other than Gmail, set `CAMPBOT_SMTP_HOST` and `CAMPBOT_SMTP_PORT` (465 uses SSL; other ports
 use STARTTLS). Turn on mail notifications on your phone so alerts get your attention quickly.
+
+### Webhook
+
+Posts each alert to a URL, so it can go almost anywhere. Tick **Webhook**, paste the URL, choose what it expects, and
+press **Save and send a test**.
+
+- **JSON** (Home Assistant, n8n, Zapier, Make, IFTTT): CampBot POSTs
+  `{"source": "campbot", "title": …, "message": …, "text": …, "url": …}`, where `url` is the booking link. In Home
+  Assistant, add an automation with a Webhook trigger, paste its URL here, and send a notification to your phone with
+  `{{ trigger.json.title }}` and `{{ trigger.json.message }}`.
+- **ntfy**: free push notifications without an account. Install the ntfy app, subscribe to a long random topic name,
+  and use `https://ntfy.sh/your-topic` (or your own ntfy server). Tapping the notification opens the booking page.
+- **Discord**: a channel webhook from Server Settings → Integrations → Webhooks.
+
+Keep the URL private: anyone who has it can post there. Like the Slack webhook, it's stored in `data/notify.json`
+and never shown in the dashboard again.
 
 ### Good to know
 
