@@ -1,4 +1,4 @@
-/* Alerts: where watch list alerts go (any of iMessage, a Mac notification, Slack and email), with a test button. */
+/* Alerts: where watch list alerts go (any of iMessage, a Mac notification, Slack, email and a webhook), with a test button. */
 (function () {
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   let root, box, opener, cur = null, busy = false;
@@ -12,7 +12,7 @@
   }
   const post = (url, body) => api(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
 
-  const LABEL = { imessage: "iMessage", macos: "Notification", slack: "Slack", email: "Email" };
+  const LABEL = { imessage: "iMessage", macos: "Notification", slack: "Slack", email: "Email", webhook: "Webhook" };
   const names = (list) => list.map((c) => LABEL[c]).join(" + ");
   // The sidebar row shows where alerts go.
   async function badge() {
@@ -37,6 +37,7 @@
           ${choice("macos", "Mac notification", "Pops up on this Mac only.", !s.mac)}
           ${choice("slack", "Slack", "Posts to a Slack channel through a webhook.")}
           ${choice("email", "Email", "Sends an email through Gmail (or another provider). Works on any computer.")}
+          ${choice("webhook", "Webhook", "Posts to a URL: Home Assistant, ntfy push notifications, Discord, Zapier and more.")}
         </div>
         <div class="al-detail" data-for="imessage" ${on("imessage") ? "" : "hidden"}>
           <label class="al-field"><span class="eyebrow">Send to</span>
@@ -61,6 +62,19 @@
           <p class="faint mg-note">Make an app password at myaccount.google.com → Security → App passwords (2-Step
             Verification must be on). It's stored only on this computer and never shown again. Sending to yourself works.</p>
         </div>
+        <div class="al-detail" data-for="webhook" ${on("webhook") ? "" : "hidden"}>
+          <label class="al-field"><span class="eyebrow">Webhook URL</span>
+            <input name="webhook_url" type="password" autocomplete="off" placeholder="${s.webhook_saved ? "Saved. Paste a new one to replace it" : "https://…"}"></label>
+          <label class="al-field"><span class="eyebrow">Send as</span>
+            <select name="webhook_format">
+              <option value="json" ${s.webhook_format === "json" ? "selected" : ""}>JSON (Home Assistant, n8n, Zapier, Make, IFTTT)</option>
+              <option value="ntfy" ${s.webhook_format === "ntfy" ? "selected" : ""}>ntfy (push to the ntfy app)</option>
+              <option value="discord" ${s.webhook_format === "discord" ? "selected" : ""}>Discord</option>
+            </select></label>
+          <p class="faint mg-note">JSON sends <code>title</code>, <code>message</code>, <code>text</code> and <code>url</code>
+            (the booking link). For ntfy, use your topic's URL, e.g. https://ntfy.sh/a-long-random-topic. Keep the URL
+            private: anyone with it can post there.</p>
+        </div>
         <div class="al-actions">
           <button type="submit" class="pill primary">Save</button>
           <button type="button" class="pill" data-al="test" ${s.channels.length ? "" : "disabled"}>Save and send a test</button>
@@ -80,6 +94,10 @@
     if (chosen.includes("slack")) {
       if (form.slack_webhook.value.trim()) body.slack_webhook = form.slack_webhook.value;
       body.digest = form.digest.checked;
+    }
+    if (chosen.includes("webhook")) {
+      if (form.webhook_url.value.trim()) body.webhook_url = form.webhook_url.value;
+      body.webhook_format = form.webhook_format.value;
     }
     if (chosen.includes("email")) {
       body.email_to = form.email_to.value;
